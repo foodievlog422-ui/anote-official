@@ -1,0 +1,8 @@
+node_modules/
+.vercel/
+.env
+.env.*
+*.log
+data.json
+store.json
+screenshots/

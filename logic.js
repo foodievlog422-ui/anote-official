@@ -1,0 +1,270 @@
+// ANOTE OFFICIAL — pricing, first-purchase offer, sponsor budget, order flow.
+// Pure, testable, no DOM / no network. Works in browser (window.AnoteLogic)
+// and in Node (module.exports) so the exact code the UI uses is what tests prove.
+//
+// Money is handled in integer paise to avoid float rounding surprises.
+
+(function (root, factory) {
+  const api = factory();
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  if (root) root.AnoteLogic = api;
+})(typeof window !== 'undefined' ? window : null, function () {
+  'use strict';
+
+  const CONFIG = {
+    // Owner decision 2026-12-19: 70% OFF, pre-applied, first purchase only.
+    firstPurchaseDiscountPercent: 70,
+    // Normal (2nd order onwards) discount is NOT decided yet.
+    // Default 0 = full price. Change this one value when owner decides.
+    normalDiscountPercent: 0,
+    // Sponsor budget claimed received by owner 2026-12-19 (proof not shown).
+    // Every first-purchase order reserves/consumes its discount subsidy from
+    // this budget; the offer auto-stops when the remainder cannot cover it.
+    // Admin view only — never show the remaining budget to customers.
+    sponsorBudgetPaise: 3500000, // Rs.35,000
+  };
+
+  // Payment collection stays DISABLED until the owner supplies a real
+  // UPI ID / EXN Pay link. Never invent a value here.
+  const PAYMENT_CONFIG = {
+    upiId: '',
+    exnPayLink: '',
+    instructions: '',
+  };
+
+  function paymentSetup(config) {
+    const cfg = Object.assign({}, PAYMENT_CONFIG, config || {});
+    const ready = Boolean((cfg.upiId && cfg.upiId.trim()) || (cfg.exnPayLink && cfg.exnPayLink.trim()));
+    return { ready, upiId: cfg.upiId || '', exnPayLink: cfg.exnPayLink || '', instructions: cfg.instructions || '' };
+  }
+
+  // Only Telegram Premium prices are confirmed by the owner (2026-12-19
+  // screenshot). Other products have no plans on purpose — the UI must show
+  // "Price jald aa rahi hai" and must not sell them.
+  const CATALOG = [
+    {
+      id: 'tg-premium', category: 'telegram', name: 'Telegram Premium', tag: 'TG',
+      note: 'Username par gift delivery', buyable: true,
+      plans: [
+        { id: 'premium-annual', label: 'Annual', period: 'year', pricePaise: 239900 },
+        { id: 'premium-monthly', label: 'Monthly', period: 'month', pricePaise: 31900 },
+      ],
+    },
+    { id: 'ff-diamonds', category: 'freefire', name: 'Free Fire Diamonds', tag: 'FF', note: 'UID top-up · All servers', buyable: false, plans: [] },
+    { id: 'bgmi-uc', category: 'bgmi', name: 'BGMI UC', tag: 'UC', note: 'Player ID top-up', buyable: false, plans: [] },
+    { id: 'amazon-pay', category: 'giftcards', name: 'Amazon Pay Gift Card', tag: 'AP', note: 'Gift card code delivery', buyable: false, plans: [] },
+    { id: 'flipkart', category: 'giftcards', name: 'Flipkart Gift Card', tag: 'FK', note: 'Gift card code delivery', buyable: false, plans: [] },
+  ];
+
+  const ORDER_STATUSES = ['pending_payment', 'paid', 'sent_to_team', 'delivered', 'refunded', 'failed', 'cancelled'];
+  // Statuses that hold sponsor-budget subsidy (reserved or consumed).
+  const BUDGET_HOLDING = ['pending_payment', 'paid', 'sent_to_team', 'delivered'];
+  // Statuses that block a second first-purchase offer for the same user.
+  const OFFER_BLOCKING = ['pending_payment', 'paid', 'sent_to_team', 'delivered'];
+  const TRANSITIONS = {
+    pending_payment: ['paid', 'failed', 'cancelled', 'refunded'],
+    paid: ['sent_to_team', 'refunded'],
+    sent_to_team: ['delivered', 'refunded'],
+    delivered: ['refunded'],
+    refunded: [], failed: [], cancelled: [],
+  };
+
+  function findPlan(planId) {
+    for (const product of CATALOG) {
+      const plan = product.plans.find((p) => p.id === planId);
+      if (plan) return { product, plan };
+    }
+    return null;
+  }
+
+  function priceFor(plan, eligible, config) {
+    const cfg = Object.assign({}, CONFIG, config || {});
+    if (!plan || typeof plan.pricePaise !== 'number') {
+      throw new Error('priceFor: plan with numeric pricePaise is required');
+    }
+    const percent = eligible ? cfg.firstPurchaseDiscountPercent : cfg.normalDiscountPercent;
+    const discountPaise = Math.round((plan.pricePaise * percent) / 100);
+    return {
+      basePaise: plan.pricePaise,
+      discountPercent: percent,
+      discountPaise,
+      payablePaise: plan.pricePaise - discountPaise,
+      firstPurchaseApplied: Boolean(eligible) && percent > 0,
+    };
+  }
+
+  // ---- State -------------------------------------------------------------
+  // state = { firstPurchaseUsed, orders: [...] }
+  // NOTE (prototype): one local state = one demo user + admin order book.
+  // Real launch needs per-user server state; see README.
+  function createState() {
+    return { firstPurchaseUsed: false, orders: [] };
+  }
+
+  function ordersOf(state) {
+    return state && Array.isArray(state.orders) ? state.orders : [];
+  }
+
+  // userId (Telegram numeric id) is optional: omitted = legacy single-user
+  // prototype behaviour. When given, eligibility is per that user only,
+  // while the sponsor budget below still counts every user's orders.
+  function isFirstPurchaseEligible(state, userId) {
+    // Eligible unless a first-purchase order is pending or already paid.
+    // Failed / cancelled / refunded orders do NOT consume the offer.
+    return !ordersOf(state).some(
+      (o) => o.firstPurchaseApplied && OFFER_BLOCKING.includes(o.status) &&
+        (userId == null || String(o.telegramUserId) === String(userId))
+    );
+  }
+
+  function budgetSummary(state, config) {
+    const cfg = Object.assign({}, CONFIG, config || {});
+    const heldPaise = ordersOf(state)
+      .filter((o) => o.firstPurchaseApplied && BUDGET_HOLDING.includes(o.status))
+      .reduce((sum, o) => sum + (o.discountPaise || 0), 0);
+    return {
+      budgetPaise: cfg.sponsorBudgetPaise,
+      heldPaise,
+      remainingPaise: cfg.sponsorBudgetPaise - heldPaise,
+    };
+  }
+
+  // Can the 70% offer apply to this plan right now (user + budget)?
+  function canApplyFirstPurchase(state, plan, config, userId) {
+    if (!isFirstPurchaseEligible(state, userId)) return { ok: false, reason: 'already_used' };
+    const subsidy = priceFor(plan, true, config).discountPaise;
+    if (budgetSummary(state, config).remainingPaise < subsidy) {
+      return { ok: false, reason: 'budget_exhausted', subsidyPaise: subsidy };
+    }
+    return { ok: true, reason: 'ok', subsidyPaise: subsidy };
+  }
+
+  function draftOrder(state, planId, config, userId) {
+    const found = findPlan(planId);
+    if (!found) throw new Error('draftOrder: unknown plan ' + planId);
+    if (!found.product.buyable) {
+      throw new Error('draftOrder: product is not buyable yet: ' + found.product.id);
+    }
+    const offer = canApplyFirstPurchase(state, found.plan, config, userId);
+    const price = priceFor(found.plan, offer.ok, config);
+    return Object.assign(
+      {
+        planId: found.plan.id,
+        productId: found.product.id,
+        productName: found.product.name,
+        planLabel: found.plan.label,
+        period: found.plan.period,
+        offerReason: offer.reason,
+      },
+      price
+    );
+  }
+
+  function syncState(orders) {
+    return {
+      orders,
+      firstPurchaseUsed: orders.some(
+        (o) => o.firstPurchaseApplied && ['paid', 'sent_to_team', 'delivered'].includes(o.status)
+      ),
+    };
+  }
+
+  // Create a real order in pending_payment. Its first-purchase subsidy is
+  // reserved from the sponsor budget immediately, so the budget cannot be
+  // oversold while payment is pending. Eligibility is only consumed on paid.
+  function createOrder(state, planId, customer, meta, config) {
+    const c = customer || {};
+    const m = meta || {};
+    const draft = draftOrder(state, planId, config, c.telegramUserId);
+    const order = Object.assign({}, draft, {
+      id: m.id || 'GS-' + Date.now().toString(36).toUpperCase(),
+      status: 'pending_payment',
+      at: m.at || new Date().toISOString(),
+      telegramUserId: c.telegramUserId == null ? null : String(c.telegramUserId),
+      customerTelegram: (c.customerTelegram || '').trim(),
+      deliveryTarget: (c.deliveryTarget || '').trim(),
+      deliveryNote: '',
+      statusHistory: [{ status: 'pending_payment', at: m.at || new Date().toISOString() }],
+    });
+    return { state: syncState(ordersOf(state).concat(order)), order };
+  }
+
+  // Move an order through its lifecycle. Delivered REQUIRES a delivery note.
+  function setOrderStatus(state, orderId, status, opts) {
+    const o = opts || {};
+    if (!ORDER_STATUSES.includes(status)) throw new Error('setOrderStatus: bad status ' + status);
+    const orders = ordersOf(state).slice();
+    const idx = orders.findIndex((x) => x.id === orderId);
+    if (idx === -1) throw new Error('setOrderStatus: order not found ' + orderId);
+    const current = orders[idx];
+    if (!TRANSITIONS[current.status].includes(status)) {
+      throw new Error('setOrderStatus: ' + current.status + ' -> ' + status + ' not allowed');
+    }
+    const deliveryNote = (o.deliveryNote || current.deliveryNote || '').trim();
+    if (status === 'delivered' && deliveryNote.length < 3) {
+      throw new Error('setOrderStatus: delivery note is required before delivered');
+    }
+    const at = o.at || new Date().toISOString();
+    const updated = Object.assign({}, current, {
+      status,
+      deliveryNote,
+      statusHistory: (current.statusHistory || []).concat({ status, at }),
+    });
+    orders[idx] = updated;
+    return { state: syncState(orders), order: updated };
+  }
+
+  // Back-compat helper: record a finished outcome in one step.
+  // success -> paid (offer consumed); failed/cancelled -> eligibility kept.
+  function applyOrderOutcome(state, draft, outcome, meta) {
+    if (!['success', 'failed', 'cancelled'].includes(outcome)) {
+      throw new Error('applyOrderOutcome: bad outcome ' + outcome);
+    }
+    const m = meta || {};
+    const at = m.at || new Date().toISOString();
+    const order = Object.assign({}, draft, {
+      id: m.id || 'GS-' + Date.now().toString(36).toUpperCase(),
+      status: outcome === 'success' ? 'paid' : outcome,
+      at,
+      customerTelegram: draft.customerTelegram || '',
+      deliveryTarget: draft.deliveryTarget || '',
+      deliveryNote: '',
+      statusHistory: [{ status: outcome === 'success' ? 'paid' : outcome, at }],
+    });
+    return { state: syncState(ordersOf(state).concat(order)), order };
+  }
+
+  // Clean one-tap forward text for the owner's team.
+  function formatOrderForTeam(order) {
+    const lines = [
+      'New Order — ANOTE OFFICIAL',
+      'Order ID: ' + order.id,
+      'Product: ' + order.productName + ' (' + order.planLabel + ')',
+      'Amount to collect / paid: ' + formatINR(order.payablePaise),
+      'Price: ' + formatINR(order.basePaise) +
+        (order.discountPaise > 0
+          ? ' | Discount: ' + order.discountPercent + '% (-' + formatINR(order.discountPaise) + ')' +
+            (order.firstPurchaseApplied ? ' [First purchase]' : '')
+          : ' | Discount: none'),
+      'Status: ' + order.status.replace(/_/g, ' '),
+      'Customer Telegram: ' + (order.customerTelegram || '-'),
+      'Delivery target: ' + (order.deliveryTarget || '-'),
+    ];
+    if (order.deliveryNote) lines.push('Delivery note: ' + order.deliveryNote);
+    return lines.join('\n');
+  }
+
+  function formatINR(paise) {
+    return '₹' + (paise / 100).toLocaleString('en-IN', {
+      minimumFractionDigits: 2, maximumFractionDigits: 2,
+    });
+  }
+
+  return {
+    CONFIG, PAYMENT_CONFIG, CATALOG, ORDER_STATUSES,
+    paymentSetup, findPlan, priceFor, createState,
+    isFirstPurchaseEligible, budgetSummary, canApplyFirstPurchase,
+    draftOrder, createOrder, setOrderStatus, applyOrderOutcome,
+    formatOrderForTeam, formatINR,
+  };
+});

@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ANOTE OFFICIAL — Digital top-up &amp; gift cards</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  :root {
+    --sky: #0284c7; --sky-bright: #38bdf8; --sky-soft: #e0f2fe;
+    --sky-line: #bae6fd; --sky-chip: #7dd3fc; --ink: #082f49; --muted: #0369a1;
+    --white: #ffffff; --bg: #f0f9ff;
+  }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+  .app { max-width: 430px; margin: 0 auto; min-height: 100dvh; background: var(--white); position: relative; padding-bottom: 84px; }
+  header { padding: 16px 16px 8px; display: flex; justify-content: space-between; align-items: center; }
+  .brand { font-size: 22px; font-weight: 900; color: var(--sky); letter-spacing: -.02em; }
+  .sub { font-size: 12px; color: var(--muted); margin-top: 1px; }
+  .pill { background: var(--sky-soft); color: var(--sky); border: 1px solid var(--sky-line); font-size: 11px; font-weight: 800; padding: 6px 10px; border-radius: 999px; white-space: nowrap; }
+  main { padding: 8px 16px 16px; animation: fade .25s ease; }
+  @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  .banner { background: var(--sky); color: var(--white); border-radius: 18px; padding: 16px; text-align: center; margin: 8px 0 14px; }
+  .banner .kicker { font-size: 11px; font-weight: 800; letter-spacing: .12em; }
+  .banner .big { font-size: 34px; font-weight: 900; line-height: 1.1; }
+  .banner .small { font-size: 12px; }
+  .banner.off { background: var(--sky-soft); color: var(--sky); border: 1px solid var(--sky-line); }
+  .search { width: 100%; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--sky-line); background: var(--sky-soft); color: var(--ink); font-size: 14px; outline: none; }
+  .search:focus { border-color: var(--sky-bright); background: var(--white); }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0; }
+  .chip { border: 1px solid var(--sky-chip); background: var(--white); color: var(--sky); font-size: 12px; font-weight: 800; padding: 7px 12px; border-radius: 999px; cursor: pointer; }
+  .chip.on { background: var(--sky); border-color: var(--sky); color: var(--white); }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .card { background: var(--white); border: 1px solid var(--sky-line); border-radius: 16px; padding: 13px; }
+  .tile { width: 44px; height: 44px; border-radius: 12px; background: var(--sky-bright); color: var(--white); display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 15px; }
+  .tile.deep { background: var(--sky); } .tile.light { background: var(--sky-chip); }
+  .card h3 { font-size: 14px; margin-top: 9px; line-height: 1.25; }
+  .note { font-size: 12px; color: var(--muted); margin-top: 3px; line-height: 1.35; }
+  .price { font-size: 15px; font-weight: 900; color: var(--sky); margin-top: 8px; }
+  .price s { color: var(--muted); font-weight: 600; font-size: 12px; }
+  .soon { font-size: 12px; font-weight: 800; color: var(--muted); margin-top: 8px; }
+  .btn { display: block; width: 100%; border: 0; border-radius: 12px; padding: 12px; background: var(--sky); color: var(--white); font-size: 14px; font-weight: 900; cursor: pointer; margin-top: 10px; }
+  .btn:active { background: var(--muted); }
+  .btn:disabled { background: var(--sky-soft); color: var(--muted); cursor: default; }
+  .btn.ghost { background: var(--white); color: var(--sky); border: 1px solid var(--sky-chip); }
+  .btn.small { width: auto; display: inline-block; padding: 8px 12px; font-size: 12px; margin: 6px 6px 0 0; }
+  h2.page { font-size: 19px; font-weight: 900; color: var(--sky); margin: 6px 0 4px; }
+  .back { background: none; border: 0; color: var(--sky); font-weight: 800; font-size: 13px; cursor: pointer; padding: 4px 0; }
+  .plan { border: 1px solid var(--sky-line); border-radius: 16px; padding: 14px; margin-top: 10px; cursor: pointer; background: var(--white); }
+  .plan.on { border: 2px solid var(--sky-bright); background: var(--sky-soft); padding: 13px; }
+  .row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+  .plan .name { font-weight: 900; font-size: 15px; }
+  .plan .amt { font-size: 18px; font-weight: 900; color: var(--sky); text-align: right; }
+  .save { font-size: 12px; font-weight: 800; color: var(--sky); margin-top: 3px; }
+  .summary { background: var(--sky-soft); border: 1px solid var(--sky-line); border-radius: 16px; padding: 14px; margin-top: 14px; }
+  .summary .line { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0; }
+  .summary .total { display: flex; justify-content: space-between; font-size: 16px; font-weight: 900; border-top: 1px solid var(--sky-line); margin-top: 8px; padding-top: 10px; }
+  .summary .total span:last-child { color: var(--sky); }
+  label.f { display: block; font-size: 12px; font-weight: 800; color: var(--muted); margin: 14px 0 6px; }
+  input.f, textarea.f { width: 100%; padding: 12px; border-radius: 12px; border: 1px solid var(--sky-line); font-size: 14px; color: var(--ink); outline: none; background: var(--white); font-family: inherit; }
+  input.f:focus, textarea.f:focus { border-color: var(--sky-bright); }
+  .paybox { border: 1px dashed var(--sky-chip); background: var(--bg); border-radius: 14px; padding: 12px; margin-top: 14px; font-size: 13px; color: var(--muted); line-height: 1.45; }
+  .paybox b { color: var(--sky); }
+  .order { border: 1px solid var(--sky-line); border-radius: 16px; padding: 13px; margin-top: 10px; background: var(--white); }
+  .badge { font-size: 11px; font-weight: 900; padding: 4px 9px; border-radius: 999px; background: var(--sky-soft); color: var(--sky); border: 1px solid var(--sky-line); white-space: nowrap; }
+  .badge.solid { background: var(--sky); color: var(--white); border-color: var(--sky); }
+  .empty { text-align: center; color: var(--muted); font-size: 13px; padding: 34px 12px; line-height: 1.5; }
+  .stat { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 10px; }
+  .stat .box { background: var(--sky-soft); border: 1px solid var(--sky-line); border-radius: 14px; padding: 10px 8px; text-align: center; }
+  .stat .v { font-weight: 900; color: var(--sky); font-size: 14px; }
+  .stat .k { font-size: 10px; font-weight: 800; color: var(--muted); margin-top: 2px; }
+  nav { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 430px; background: var(--white); border-top: 1px solid var(--sky-line); display: flex; padding: 8px 4px calc(8px + env(safe-area-inset-bottom)); z-index: 5; }
+  nav button { flex: 1; background: none; border: 0; font-size: 11px; font-weight: 800; color: var(--muted); cursor: pointer; padding: 6px 0; border-radius: 10px; }
+  nav button.on { color: var(--sky); background: var(--sky-soft); }
+  .toast { position: fixed; left: 50%; bottom: 92px; transform: translateX(-50%) translateY(8px); background: var(--sky); color: var(--white); font-size: 13px; font-weight: 800; padding: 11px 16px; border-radius: 999px; opacity: 0; pointer-events: none; transition: .25s; z-index: 9; max-width: 92vw; text-align: center; }
+  .toast.show { opacity: 1; transform: translateX(-50%); }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div>
+      <div class="brand">ANOTE OFFICIAL</div>
+      <div class="sub">Digital top-up &amp; gift cards</div>
+    </div>
+    <div class="pill" id="mode-pill">Mini App</div>
+  </header>
+  <main id="view"></main>
+  <nav id="nav"></nav>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="logic.js"></script>
+<script>
+(function () {
+  'use strict';
+  var L = window.AnoteLogic;
+  if (window.Telegram && window.Telegram.WebApp) {
+    try { window.Telegram.WebApp.ready(); window.Telegram.WebApp.expand(); } catch (e) {}
+  }
+
+  var KEY = 'anote_official_v1';
+  var state;
+  try { state = JSON.parse(localStorage.getItem(KEY)) || L.createState(); }
+  catch (e) { state = L.createState(); }
+  if (!Array.isArray(state.orders)) state = L.createState();
+
+  var view = (location.hash || '#home').slice(1);
+  if (['home', 'premium', 'orders', 'wallet', 'profile', 'admin'].indexOf(view) === -1) view = 'home';
+  var category = 'all', query = '', planId = 'premium-annual';
+  var form = { customerTelegram: '', deliveryTarget: '' };
+  var noteDraft = {};
+  // Server mode (Phase 2): when served by server.js, orders/prices come
+  // from the API with Telegram initData auth; file:// keeps local demo.
+  var serverMode = false, serverUser = null, isAdmin = true;
+  var serverPrices = null, serverPayment = null, adminBudget = null;
+  var firstPurchaseInfo = null, ownOrdersList = [], adminOrdersList = [];
+  var teamDestinationSet = false;
+  function initData() {
+    return (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData) || '';
+  }
+  function apiFetch(path, opts) {
+    opts = opts || {};
+    opts.headers = Object.assign({ 'content-type': 'application/json' }, opts.headers || {});
+    if (initData()) opts.headers['x-telegram-init-data'] = initData();
+    return fetch(path, opts).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) throw new Error(j.message || j.error || ('HTTP ' + r.status));
+        return j;
+      });
+    });
+  }
+  function refreshBootstrap() {
+    if (location.protocol !== 'http:' && location.protocol !== 'https:') return Promise.resolve(false);
+    return apiFetch('/api/bootstrap').then(function (b) {
+      serverMode = true;
+      serverUser = b.user; isAdmin = b.isAdmin;
+      serverPrices = b.prices; serverPayment = b.payment;
+      firstPurchaseInfo = b.firstPurchase;
+      ownOrdersList = b.orders || [];
+      adminOrdersList = b.admin ? b.admin.orders : [];
+      adminBudget = b.admin ? b.admin.budget : null;
+      teamDestinationSet = b.admin ? b.admin.teamDestinationSet : false;
+      var pill = document.getElementById('mode-pill');
+      if (pill) pill.textContent = b.mode === 'demo' ? 'Demo mode' : 'Mini App';
+      return true;
+    }).catch(function () { return false; });
+  }
+  function myOrders() { return serverMode ? ownOrdersList : state.orders; }
+  function allOrders() { return serverMode ? adminOrdersList : state.orders; }
+  function draftFor(planId) {
+    if (serverMode && serverPrices && serverPrices[planId]) return serverPrices[planId];
+    return L.draftOrder(state, planId);
+  }
+
+  var CATS = [
+    ['all', 'All'], ['telegram', 'Telegram'], ['freefire', 'Free Fire'],
+    ['bgmi', 'BGMI'], ['giftcards', 'Gift Cards']
+  ];
+  var STATUS_LABEL = {
+    pending_payment: 'Pending payment', paid: 'Paid', sent_to_team: 'Processing',
+    delivered: 'Delivered', refunded: 'Refunded', failed: 'Payment failed', cancelled: 'Cancelled'
+  };
+
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  var toastTimer;
+  function toast(msg) {
+    var t = document.getElementById('toast');
+    t.textContent = msg; t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2600);
+  }
+  function go(v) { view = v; location.hash = v; render(); window.scrollTo(0, 0); }
+
+  function offerBanner() {
+    var monthly = L.findPlan('premium-monthly').plan;
+    var offer = serverMode && firstPurchaseInfo
+      ? { ok: firstPurchaseInfo.eligible, reason: firstPurchaseInfo.reason }
+      : L.canApplyFirstPurchase(state, monthly);
+    if (offer.ok) {
+      return '<div class="banner"><div class="kicker">FIRST PURCHASE OFFER</div>' +
+        '<div class="big">70% OFF</div>' +
+        '<div class="small">Har naye user ke pehle order par — discount pehle se applied hai, koi code nahi chahiye</div></div>';
+    }
+    if (offer.reason === 'already_used') {
+      return '<div class="banner off"><div class="kicker">FIRST PURCHASE OFFER USE HO GAYA</div>' +
+        '<div class="small" style="margin-top:4px">Ab normal price lagega</div></div>';
+    }
+    return '<div class="banner off"><div class="kicker">FIRST PURCHASE OFFER KHATM</div>' +
+      '<div class="small" style="margin-top:4px">Ab normal price lagega</div></div>';
+  }
+
+  function productCard(p, i) {
+    var tileCls = i % 3 === 1 ? 'tile deep' : (i % 3 === 2 ? 'tile light' : 'tile');
+    var body;
+    if (p.buyable) {
+      var draft = draftFor('premium-monthly');
+      body = '<div class="price">' + L.formatINR(draft.payablePaise) + '/month se shuru' +
+        (draft.firstPurchaseApplied ? ' <s>' + L.formatINR(draft.basePaise) + '</s>' : '') + '</div>' +
+        '<button class="btn" data-act="open-premium">Buy</button>';
+    } else {
+      body = '<div class="soon">Price jald aa rahi hai</div>' +
+        '<button class="btn" disabled>Jald aa raha hai</button>';
+    }
+    return '<div class="card"><div class="' + tileCls + '">' + esc(p.tag) + '</div>' +
+      '<h3>' + esc(p.name) + '</h3><div class="note">' + esc(p.note) + '</div>' + body + '</div>';
+  }
+
+  function homeView() {
+    var items = L.CATALOG.filter(function (p) {
+      if (category !== 'all' && p.category !== category) return false;
+      if (query && p.name.toLowerCase().indexOf(query.toLowerCase()) === -1) return false;
+      return true;
+    });
+    return offerBanner() +
+      '<input class="search" id="search" placeholder="Search karo — Premium, Diamond, UC, Gift Card" value="' + esc(query) + '">' +
+      '<div class="chips">' + CATS.map(function (c) {
+        return '<button class="chip' + (category === c[0] ? ' on' : '') + '" data-cat="' + c[0] + '">' + c[1] + '</button>';
+      }).join('') + '</div>' +
+      (items.length
+        ? '<div class="grid">' + items.map(productCard).join('') + '</div>'
+        : '<div class="empty">Kuch nahi mila. Dusra naam try karo.</div>');
+  }
+
+  function planCard(plan) {
+    var draft = draftFor(plan.id);
+    var perMonth = plan.period === 'year'
+      ? '<div class="note">' + L.formatINR(Math.round(draft.payablePaise / 12)) + '/month</div>' : '';
+    return '<div class="plan' + (planId === plan.id ? ' on' : '') + '" data-plan="' + plan.id + '">' +
+      '<div class="row"><div><div class="name">' + esc(plan.label) + '</div>' +
+      '<div class="note"><s>' + L.formatINR(draft.basePaise) + '/' + plan.period + '</s></div>' +
+      (draft.discountPaise > 0
+        ? '<div class="save">Tum bachaoge ' + L.formatINR(draft.discountPaise) +
+          (draft.firstPurchaseApplied ? ' (first purchase 70% OFF)' : '') + '</div>'
+        : '<div class="note">Normal price</div>') +
+      '</div><div><div class="amt">' + L.formatINR(draft.payablePaise) + '/' + plan.period + '</div>' + perMonth +
+      '</div></div></div>';
+  }
+
+  function paymentBox() {
+    var setup = serverMode && serverPayment ? serverPayment : L.paymentSetup();
+    if (setup.ready) {
+      return '<div class="paybox"><b>Payment details</b><br>' +
+        (setup.upiId ? 'UPI ID: <b>' + esc(setup.upiId) + '</b><br>' : '') +
+        (setup.exnPayLink ? 'Pay link: <b>' + esc(setup.exnPayLink) + '</b><br>' : '') +
+        esc(setup.instructions || 'Payment ke baad order Paid mark ho jayega.') + '</div>';
+    }
+    return '<div class="paybox"><b>Payment setup pending hai</b><br>' +
+      'Abhi payment mat bhejo. Order ban jayega aur Pending payment me rahega — ' +
+      'payment details milte hi yahi dikhengi.</div>';
+  }
+
+  function premiumView() {
+    var plans = L.CATALOG[0].plans;
+    var draft = draftFor(planId);
+    return '<button class="back" data-act="go-home">&larr; Wapas</button>' +
+      '<h2 class="page">Telegram Premium</h2>' +
+      '<div class="note">Plan choose karo. Discount checkout par pehle se laga hoga.</div>' +
+      plans.map(planCard).join('') +
+      '<label class="f">Tumhara Telegram username / UID</label>' +
+      '<input class="f" id="f-customer" placeholder="@username" value="' + esc(form.customerTelegram) + '">' +
+      '<label class="f">Delivery target — jis username par Premium chahiye</label>' +
+      '<input class="f" id="f-target" placeholder="@username" value="' + esc(form.deliveryTarget) + '">' +
+      '<div class="summary">' +
+      '<div class="line"><span>Telegram Premium (' + esc(draft.planLabel) + ')</span><span>' + L.formatINR(draft.basePaise) + '</span></div>' +
+      (draft.discountPaise > 0
+        ? '<div class="line"><span>' + (draft.firstPurchaseApplied ? 'First purchase discount' : 'Discount') +
+          ' (' + draft.discountPercent + '%)</span><span>-' + L.formatINR(draft.discountPaise) + '</span></div>'
+        : '<div class="line"><span>Discount</span><span>—</span></div>') +
+      '<div class="total"><span>Total pay karo</span><span>' + L.formatINR(draft.payablePaise) + '</span></div>' +
+      '</div>' + paymentBox() +
+      '<button class="btn" data-act="create-order">Order confirm karo — ' + L.formatINR(draft.payablePaise) + '</button>' +
+      '<div class="note" style="text-align:center;margin-top:8px">Order ke baad status Orders tab me dikhega.</div>';
+  }
+
+  function orderCard(o, admin) {
+    var html = '<div class="order"><div class="row"><div>' +
+      '<div style="font-weight:900;font-size:14px">' + esc(o.productName) + ' (' + esc(o.planLabel) + ')</div>' +
+      '<div class="note">Order ID: ' + esc(o.id) + '</div>' +
+      '<div class="note">' + esc(new Date(o.at).toLocaleString('en-IN')) + '</div></div>' +
+      '<span class="badge' + (o.status === 'delivered' ? ' solid' : '') + '">' + esc(STATUS_LABEL[o.status] || o.status) + '</span></div>' +
+      '<div class="row" style="margin-top:8px"><span class="note">' +
+      (o.discountPaise > 0 ? 'Price ' + L.formatINR(o.basePaise) + ' · Discount -' + L.formatINR(o.discountPaise) : 'Normal price') +
+      '</span><b style="color:var(--sky)">' + L.formatINR(o.payablePaise) + '</b></div>';
+    if (admin) {
+      html += '<div class="note" style="margin-top:6px">Customer: ' + esc(o.customerTelegram || '-') +
+        '<br>Delivery target: ' + esc(o.deliveryTarget || '-') +
+        (o.deliveryNote ? '<br>Delivery note: ' + esc(o.deliveryNote) : '') + '</div>' +
+        '<button class="btn ghost small" data-copy="' + esc(o.id) + '">Team ko bhejne wala text copy karo</button>';
+      if (o.status === 'pending_payment') {
+        html += '<button class="btn small" data-status="paid" data-id="' + esc(o.id) + '">Paid mark karo</button>' +
+          '<button class="btn ghost small" data-status="failed" data-id="' + esc(o.id) + '">Payment failed</button>' +
+          '<button class="btn ghost small" data-status="cancelled" data-id="' + esc(o.id) + '">Cancel</button>';
+      } else if (o.status === 'paid') {
+        html += '<button class="btn small" data-status="sent_to_team" data-id="' + esc(o.id) + '">Team ko bhej diya</button>' +
+          '<button class="btn ghost small" data-status="refunded" data-id="' + esc(o.id) + '">Refund</button>';
+      } else if (o.status === 'sent_to_team') {
+        html += '<label class="f">Delivery note (delivered se pehle zaroori)</label>' +
+          '<input class="f" data-note="' + esc(o.id) + '" placeholder="e.g. Premium @username par gift kar diya" value="' + esc(noteDraft[o.id] || '') + '">' +
+          '<button class="btn small" data-status="delivered" data-id="' + esc(o.id) + '">Delivered mark karo</button>' +
+          '<button class="btn ghost small" data-status="refunded" data-id="' + esc(o.id) + '">Refund</button>';
+      }
+    } else if (o.status === 'delivered' && o.deliveryNote) {
+      html += '<div class="note" style="margin-top:6px">Delivery: ' + esc(o.deliveryNote) + '</div>';
+    }
+    return html + '</div>';
+  }
+
+  function ordersView() {
+    if (!myOrders().length) {
+      return '<h2 class="page">Orders</h2><div class="empty">Abhi koi order nahi hai.<br>Home se pehla order karo — first purchase par 70% OFF milega.</div>';
+    }
+    return '<h2 class="page">Orders</h2>' +
+      myOrders().slice().reverse().map(function (o) { return orderCard(o, false); }).join('');
+  }
+
+  function walletView() {
+    return '<h2 class="page">Wallet</h2>' +
+      '<div class="summary"><div class="line"><span>Balance</span><span><b>₹0.00</b></span></div>' +
+      '<div class="line"><span>Payment setup</span><span>' + ((serverMode && serverPayment ? serverPayment : L.paymentSetup()).ready ? 'Ready' : 'Pending') + '</span></div></div>' +
+      paymentBox() +
+      '<div class="note" style="margin-top:10px">Wallet me paisa add karna payment setup ke baad hi live hoga.</div>';
+  }
+
+  function profileView() {
+    var monthly = L.findPlan('premium-monthly').plan;
+    var offer = serverMode && firstPurchaseInfo
+      ? { ok: firstPurchaseInfo.eligible, reason: firstPurchaseInfo.reason }
+      : L.canApplyFirstPurchase(state, monthly);
+    var who = serverMode && serverUser
+      ? (serverUser.demo ? 'Demo user (local test)' : (serverUser.firstName || 'Telegram user') +
+          (serverUser.username ? ' @' + serverUser.username : ''))
+      : 'Guest user';
+    return '<h2 class="page">Profile</h2>' +
+      '<div class="card" style="margin-top:10px"><div class="tile">AO</div>' +
+      '<h3>' + esc(who) + '</h3><div class="note">' +
+      (serverMode ? (serverUser && serverUser.demo ? 'Server demo mode — asli Telegram login bot token ke baad' : 'Telegram se login hai') : 'Telegram se login bot live hone par hoga') + '</div>' +
+      '<div class="note" style="margin-top:8px">First purchase 70% OFF: <b>' +
+      (offer.ok ? 'Available hai' : offer.reason === 'already_used' ? 'Use ho gaya' : 'Budget khatm') + '</b></div>' +
+      '<div class="note">Total orders: <b>' + myOrders().length + '</b></div></div>' +
+      (serverMode ? '' : '<button class="btn ghost" data-act="reset">Is device ka demo data reset karo</button>') +
+      '<div class="note" style="margin-top:8px">' +
+      (serverMode ? 'Orders server par save hote hain.' : 'Ye prototype hai — data sirf is device ke browser me save hota hai, server par nahi.') + '</div>';
+  }
+
+  function adminView() {
+    if (serverMode && !isAdmin) {
+      return '<h2 class="page">Admin</h2><div class="empty">Ye section sirf owner ke liye hai.</div>';
+    }
+    var b = serverMode && adminBudget ? adminBudget : L.budgetSummary(state);
+    var setup = serverMode && serverPayment ? serverPayment : L.paymentSetup();
+    return '<h2 class="page">Admin</h2>' +
+      '<div class="note">Sirf owner ke liye. Budget customer ko kabhi nahi dikhta.</div>' +
+      '<div class="stat">' +
+      '<div class="box"><div class="v">' + L.formatINR(b.budgetPaise) + '</div><div class="k">TOTAL BUDGET</div></div>' +
+      '<div class="box"><div class="v">' + L.formatINR(b.heldPaise) + '</div><div class="k">USE / RESERVE</div></div>' +
+      '<div class="box"><div class="v">' + L.formatINR(b.remainingPaise) + '</div><div class="k">BAAKI BUDGET</div></div></div>' +
+      '<div class="paybox"><b>Payment setup:</b> ' + (setup.ready ? 'Ready' : 'Pending — UPI ID / EXN Pay link abhi nahi diya gaya') +
+      '<br><b>Team destination:</b> ' + (teamDestinationSet ? 'Set hai' : 'abhi nahi diya gaya — order text copy karke khud bhejo') + '.</div>' +
+      '<h2 class="page" style="margin-top:16px">Saare orders (' + allOrders().length + ')</h2>' +
+      (allOrders().length
+        ? allOrders().slice().reverse().map(function (o) { return orderCard(o, true); }).join('')
+        : '<div class="empty">Abhi koi order nahi hai.</div>');
+  }
+
+  var NAV = [['home', 'Home'], ['orders', 'Orders'], ['wallet', 'Wallet'], ['profile', 'Profile'], ['admin', 'Admin']];
+  function render() {
+    var html = view === 'premium' ? premiumView()
+      : view === 'orders' ? ordersView()
+      : view === 'wallet' ? walletView()
+      : view === 'profile' ? profileView()
+      : view === 'admin' ? adminView() : homeView();
+    document.getElementById('view').innerHTML = html;
+    document.getElementById('nav').innerHTML = NAV.map(function (n) {
+      var on = view === n[0] || (view === 'premium' && n[0] === 'home');
+      return '<button class="' + (on ? 'on' : '') + '" data-nav="' + n[0] + '">' + n[1] + '</button>';
+    }).join('');
+    bind();
+  }
+
+  function copyText(text, done) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { fallback(); });
+    } else fallback();
+    function fallback() {
+      var ta = document.createElement('textarea');
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      ta.remove(); done();
+    }
+  }
+
+  function bind() {
+    var search = document.getElementById('search');
+    if (search) search.addEventListener('input', function () {
+      query = search.value;
+      var pos = search.selectionStart;
+      render();
+      var s2 = document.getElementById('search');
+      s2.focus(); s2.setSelectionRange(pos, pos);
+    });
+    document.querySelectorAll('[data-cat]').forEach(function (el) {
+      el.addEventListener('click', function () { category = el.getAttribute('data-cat'); render(); });
+    });
+    document.querySelectorAll('[data-nav]').forEach(function (el) {
+      el.addEventListener('click', function () { go(el.getAttribute('data-nav')); });
+    });
+    document.querySelectorAll('[data-plan]').forEach(function (el) {
+      el.addEventListener('click', function () { planId = el.getAttribute('data-plan'); render(); });
+    });
+    document.querySelectorAll('[data-note]').forEach(function (el) {
+      el.addEventListener('input', function () { noteDraft[el.getAttribute('data-note')] = el.value; });
+    });
+    document.querySelectorAll('[data-copy]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        var oid = el.getAttribute('data-copy');
+        if (serverMode) {
+          apiFetch('/api/admin/orders/' + encodeURIComponent(oid) + '/forward')
+            .then(function (r) { copyText(r.text, function () { toast('Order text copy ho gaya — team ko bhej do'); }); })
+            .catch(function (e) { toast(e.message); });
+          return;
+        }
+        var order = state.orders.find(function (o) { return o.id === oid; });
+        if (order) copyText(L.formatOrderForTeam(order), function () { toast('Order text copy ho gaya — team ko bhej do'); });
+      });
+    });
+    document.querySelectorAll('[data-status]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        var id = el.getAttribute('data-id'), status = el.getAttribute('data-status');
+        if (serverMode) {
+          apiFetch('/api/admin/orders/' + encodeURIComponent(id) + '/status', {
+            method: 'POST',
+            body: JSON.stringify({ status: status, deliveryNote: noteDraft[id] || '' })
+          }).then(function () { return refreshBootstrap(); }).then(function () {
+            render(); toast('Order ' + id + ' — ' + (STATUS_LABEL[status] || status));
+          }).catch(function (e) {
+            toast(status === 'delivered' ? 'Pehle delivery note likho' : e.message);
+          });
+          return;
+        }
+        try {
+          var res = L.setOrderStatus(state, id, status, { deliveryNote: noteDraft[id] || '' });
+          state = res.state; save(); render();
+          toast('Order ' + id + ' — ' + (STATUS_LABEL[status] || status));
+        } catch (e) {
+          toast(status === 'delivered' ? 'Pehle delivery note likho' : e.message);
+        }
+      });
+    });
+    document.querySelectorAll('[data-act]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        var act = el.getAttribute('data-act');
+        if (act === 'open-premium') go('premium');
+        else if (act === 'go-home') go('home');
+        else if (act === 'reset') {
+          state = L.createState(); noteDraft = {}; save(); render(); toast('Demo data reset ho gaya');
+        } else if (act === 'create-order') {
+          form.customerTelegram = (document.getElementById('f-customer') || {}).value || '';
+          form.deliveryTarget = (document.getElementById('f-target') || {}).value || '';
+          if (!form.deliveryTarget.trim()) { toast('Delivery target wala username likho'); return; }
+          if (serverMode) {
+            apiFetch('/api/orders', {
+              method: 'POST',
+              body: JSON.stringify({ planId: planId, customerTelegram: form.customerTelegram, deliveryTarget: form.deliveryTarget })
+            }).then(function (r) {
+              return refreshBootstrap().then(function () {
+                toast('Order ban gaya: ' + r.order.id + ' — Pending payment');
+                go('orders');
+              });
+            }).catch(function (e) { toast(e.message); });
+            return;
+          }
+          var made = L.createOrder(state, planId, form);
+          state = made.state; save();
+          toast('Order ban gaya: ' + made.order.id + ' — Pending payment');
+          go('orders');
+        }
+      });
+    });
+  }
+
+  window.addEventListener('hashchange', function () {
+    var v = (location.hash || '#home').slice(1);
+    if (v !== view && ['home', 'premium', 'orders', 'wallet', 'profile', 'admin'].indexOf(v) !== -1) {
+      view = v; render();
+    }
+  });
+  render();
+  refreshBootstrap().then(function (ok) { if (ok) render(); });
+})();
+</script>
+</body>
+</html>
