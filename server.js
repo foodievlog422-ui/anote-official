@@ -325,4 +325,21 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createHandler, createServer, DEMO_USER };
+// Vercel Node preset builds server.js directly as the root function and
+// requires a DEFAULT export (function or server) — without it GET / dies
+// with FUNCTION_INVOCATION_FAILED. Default handler mirrors api/index.js:
+// ephemeral /tmp store, demo admin OFF unless env enables it.
+const defaultCfg = loadConfig();
+if (process.env.VERCEL && !process.env.DATA_FILE) defaultCfg.dataFile = '/tmp/anote-orders.json';
+if (process.env.VERCEL && !process.env.DEMO_ADMIN) defaultCfg.demoAdmin = false;
+if (!defaultCfg.botUsername) defaultCfg.botUsername = 'anoteofficialbot';
+const defaultHandler = createHandler({
+  config: defaultCfg,
+  store: createJsonFileStore(defaultCfg.dataFile),
+});
+
+module.exports = defaultHandler;
+module.exports.default = defaultHandler;
+module.exports.createHandler = createHandler;
+module.exports.createServer = createServer;
+module.exports.DEMO_USER = DEMO_USER;
