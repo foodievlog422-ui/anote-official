@@ -16,7 +16,7 @@ const crypto = require('crypto');
 const L = require('./logic.js');
 const { loadConfig } = require('./config.js');
 const { createJsonFileStore } = require('./store.js');
-const { verifyInitData, buildBotReply, telegramApi } = require('./telegram.js');
+const { verifyInitData, buildBotReply, telegramApi, setupBot } = require('./telegram.js');
 
 const DEMO_USER = { id: 'demo-user', first_name: 'Demo', username: 'demo_user', demo: true };
 const STATIC = {
@@ -120,6 +120,19 @@ function createHandler(options) {
           mode: telegramMode ? 'telegram' : 'demo',
           paymentReady: L.paymentSetup(cfg.payment).ready,
           botName: cfg.botName,
+        });
+      }
+
+      // One-time bot setup using env token server-side (webhook+commands+
+      // menu). Idempotent; only points webhook at this deployment's URL.
+      if (req.method === 'POST' && pathname === '/api/setup-bot') {
+        if (!telegramMode) return sendJson(res, 501, { ok: false, error: 'BOT_DEFERRED' });
+        const setupCfg = { ...cfg, publicUrl: cfg.publicUrl || 'https://anote-official.vercel.app' };
+        const r = await setupBot(setupCfg, fetchImpl);
+        return sendJson(res, 200, {
+          ok: true, username: r.me && r.me.username,
+          webhook: Boolean(r.webhook), commands: Boolean(r.commands),
+          menuButton: Boolean(r.menuButton),
         });
       }
 
