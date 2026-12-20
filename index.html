@@ -893,7 +893,7 @@
       (setup.ready ? 'Ready' : 'Pending') + '</b></div></section>' +
       '<div class="offer-line">' + ICON.shield + '<span>No wallet top-up is needed to buy. Pay directly for each order on the secure EXN Pay payment page — adding money is optional.</span></div>' +
       '<section class="card rise" style="margin-top:14px"><h3>Add money</h3>' +
-      '<div class="note">Minimum wallet deposit is ₹149. Balance is added automatically after payment is confirmed. Pay the exact amount shown on the payment page — a few paise may be added for auto-verification.</div>' +
+      '<div class="note">Minimum wallet deposit is ₹149. Balance is added automatically after payment is confirmed. Unpaid deposits expire in 30 minutes. Pay the exact amount shown on the payment page — a few paise may be added for auto-verification.</div>' +
       '<div class="chips" style="margin-top:12px">' + presets.map(function (amt) {
         return '<button class="chip' + (depositAmount === String(amt) ? ' on' : '') + '" data-deposit-preset="' + amt + '">₹' + amt + '</button>';
       }).join('') + '</div>' +
@@ -904,11 +904,12 @@
         ? '<div class="section-head"><h2>Deposits</h2><span>' + deposits.length + ' total</span></div>' +
           deposits.map(function (d, i) {
             var label = d.status === 'credited' ? 'Added to wallet'
-              : d.status === 'failed' ? 'Payment failed' : 'Pending payment';
+              : d.status === 'failed' ? 'Payment failed'
+              : d.status === 'expired' ? 'Expired — not paid' : 'Pending payment';
             return '<article class="order rise"' + delay(i) + '><div class="row"><div>' +
               '<div style="font-weight:950;font-size:14px">Wallet deposit</div>' +
               '<div class="note">Deposit ID: ' + esc(d.id) + '</div></div>' +
-              '<span class="' + (d.status === 'credited' ? 'badge solid' : d.status === 'failed' ? 'badge danger' : 'badge') + '">' + label + '</span></div>' +
+              '<span class="' + (d.status === 'credited' ? 'badge solid' : (d.status === 'failed' || d.status === 'expired') ? 'badge danger' : 'badge') + '">' + label + '</span></div>' +
               '<div class="row" style="margin-top:8px"><span class="note">Amount</span><b>' + L.formatINR(d.amountPaise) + '</b></div>' +
               (d.status === 'pending' && serverMode
                 ? '<button class="btn small" data-depositpay="' + esc(d.id) + '">Pay now</button>' +

@@ -142,6 +142,8 @@
   //           deposits: [{ id, telegramUserId, amountPaise, status }] }
   // Deposit status: pending -> credited (EXN Pay SUCCESS, exactly once)
   //                              \-> failed   (EXN Pay FAILURE, no credit)
+  //                              \-> expired  (unpaid for 30+ minutes;
+  //                                            a late SUCCESS still credits)
   function createState() {
     return { firstPurchaseUsed: false, orders: [], wallets: {}, deposits: [],
       specialOffers: {}, apologyGrants: {}, yearly649Grants: {}, ownerCopyGrants: {} };
@@ -349,6 +351,27 @@
     return {state:changed?syncState(orders,state):state,changed};
   }
 
+  // Auto-expire unpaid wallet deposits after the same 30 minutes as
+  // unpaid checkouts, so repeated Add-money taps do not pile up pending
+  // rows forever. No money moves: an expired deposit was never credited.
+  function expirePendingDeposits(state, nowMs, config) {
+    const cfg = Object.assign({}, CONFIG, config || {});
+    const now = nowMs == null ? Date.now() : nowMs;
+    let changed = false;
+    const deposits = depositsOf(state).map((d) => {
+      if (d.status !== 'pending') return d;
+      const at = Date.parse(d.at || '');
+      if (!Number.isFinite(at) || now - at < cfg.pendingPaymentExpiryMs) return d;
+      changed = true;
+      return Object.assign({}, d, { status: 'expired',
+        expiredAt: new Date(now).toISOString() });
+    });
+    if (!changed) return { state, changed: false };
+    const next = syncState(ordersOf(state), state);
+    next.deposits = deposits;
+    return { state: next, changed: true };
+  }
+
   // Create a real order in pending_payment. Its first-purchase subsidy is
   // reserved from the sponsor budget immediately, so the budget cannot be
   // oversold while payment is pending. Eligibility is only consumed on paid.
@@ -539,6 +562,15 @@
     const check = validateWalletDeposit(amountPaise);
     if (!check.ok) throw new Error(check.message);
     const m = meta || {};
+    // Reuse an existing pending deposit of the same amount for this user
+    // instead of stacking duplicates when payment-page creation fails and
+    // the customer taps Add money again. Stale pendings expire first.
+    const nowMs = m.at ? Date.parse(m.at) : Date.now();
+    const swept = expirePendingDeposits(state, Number.isFinite(nowMs) ? nowMs : Date.now());
+    const existing = depositsOf(swept.state).find((d) =>
+      d.status === 'pending' && d.amountPaise === amountPaise &&
+      String(d.telegramUserId) === String(userId));
+    if (existing) return { state: swept.state, deposit: existing, reused: true };
     const deposit = {
       id: m.id || 'WALLET-' + Date.now().toString(36).toUpperCase(),
       telegramUserId: String(userId),
@@ -549,9 +581,9 @@
       payment: null,
       utr: '',
     };
-    const next = syncState(ordersOf(state), state);
-    next.deposits = depositsOf(state).concat(deposit);
-    return { state: next, deposit };
+    const next = syncState(ordersOf(swept.state), swept.state);
+    next.deposits = depositsOf(swept.state).concat(deposit);
+    return { state: next, deposit, reused: false };
   }
 
   // EXN Pay verdict for a deposit. SUCCESS credits exactly once (webhook
@@ -561,10 +593,13 @@
     const idx = deposits.findIndex((d) => d.id === depositId);
     if (idx === -1) throw new Error('applyDepositVerdict: deposit not found ' + depositId);
     const current = deposits[idx];
-    if (current.status !== 'pending') {
+    if (current.status !== 'pending' && current.status !== 'expired') {
       return { state: syncState(ordersOf(state), state), deposit: current, changed: false };
     }
-    const target = txnStatus === 'SUCCESS' ? 'credited' : txnStatus === 'FAILURE' ? 'failed' : null;
+    // A late SUCCESS on an expired deposit still credits (the customer did
+    // pay); a FAILURE on an expired deposit leaves it expired.
+    const target = txnStatus === 'SUCCESS' ? 'credited'
+      : txnStatus === 'FAILURE' && current.status === 'pending' ? 'failed' : null;
     if (!target) return { state: syncState(ordersOf(state), state), deposit: current, changed: false };
     const updated = Object.assign({}, current, {
       status: target,
@@ -650,7 +685,8 @@
     ORDER_STATUSES, STATUS_LABEL, statusLabel,
     paymentSetup, findPlan, priceFor, createState,
     isFirstPurchaseEligible, budgetSummary, canApplyFirstPurchase,
-    draftOrder, createOrder, expirePendingOrders, setOrderStatus, applyOrderOutcome,
+    draftOrder, createOrder, expirePendingOrders, expirePendingDeposits,
+    setOrderStatus, applyOrderOutcome,
     specialOfferFor, applyApologyGrant, markApologyMessageSent,
     applyYearly649Grant, markYearly649MessageSent,
     applyOwnerCopyGrant, markOwnerCopyMessageSent,

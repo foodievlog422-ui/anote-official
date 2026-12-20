@@ -147,7 +147,13 @@ Same gateway the NexaBattle tournament app uses. Flow:
    then the same Approve/Reject flow); insufficient balance shows the
    shortfall and direct EXN Pay stays available. Rejecting a
    wallet-paid order refunds the balance automatically; rejecting an
-   EXN-Pay-paid order stays manual-refund-pending.
+   EXN-Pay-paid order stays manual-refund-pending. EXN Pay calls retry
+   transient 429/5xx/network failures twice (1.5s/4s backoff,
+   `Retry-After` honoured up to 10s; 4xx never retried) and a persistent
+   rate limit shows "Payment service is busy — please wait a minute and
+   tap Pay now". Re-tapping Add money reuses the same pending deposit
+   (same user + amount) instead of stacking duplicates; unpaid deposits
+   expire after 30 minutes (a late SUCCESS still credits).
 6. `paymentReady` (health/bootstrap) is true **only** when
    `EXNPAY_API_KEY` (or `TRANZUPI_API_KEY`) is set. The key/secret are
    server-side only and never sent to the Mini App.

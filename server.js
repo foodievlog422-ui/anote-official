@@ -43,6 +43,10 @@ function createHandler(options) {
   const cfg = o.config || loadConfig();
   const store = o.store || createStoreFromConfig(cfg, { fetchImpl: o.storeFetchImpl || o.fetchImpl });
   const fetchImpl = o.fetchImpl; // injectable for tests; undefined = global fetch
+  // EXN Pay retry tuning (tests inject zero delays; production defaults
+  // in exnpay.js are 1.5s/4s backoff on 429/5xx/network).
+  const exnPayOpts = { fetchImpl, sleepImpl: o.exnPaySleepImpl,
+    retryDelaysMs: o.exnPayRetryDelaysMs };
   const telegramMode = Boolean(cfg.botToken);
   const lcfg = logicConfig(cfg);
 
@@ -90,7 +94,7 @@ function createHandler(options) {
   // clear English error; the customer can retry from the Orders tab.
   async function attachPayment(state, order) {
     const payment = await createExnPayOrder(cfg.payment, order, {
-      fetchImpl, publicUrl: cfg.publicUrl || 'https://anote-official.vercel.app',
+      ...exnPayOpts, publicUrl: cfg.publicUrl || 'https://anote-official.vercel.app',
     });
     const orders = state.orders.map((x) => (x.id === order.id ? { ...x, payment } : x));
     const next = { ...state, orders };
@@ -164,11 +168,28 @@ function createHandler(options) {
     return auth;
   }
 
+  // Clear English payment errors: a rate-limited payment service reads
+  // differently from a generic failure, so customers know to just wait.
+  function paymentPageError(e, tab) {
+    if (e && (e.rateLimited || e.code === 'EXNPAY_RATE_LIMITED')) {
+      return 'Payment service is busy — please wait a minute and tap Pay now' +
+        (tab ? ' in the ' + tab + ' tab' : '') + '.';
+    }
+    return 'Payment page could not be created right now. Please try again in a minute.';
+  }
+  function paymentStatusError(e) {
+    if (e && (e.rateLimited || e.code === 'EXNPAY_RATE_LIMITED')) {
+      return 'Payment service is busy — please wait a minute and check again.';
+    }
+    return 'Could not check payment status right now. Please try again in a minute.';
+  }
+
   async function loadState() {
     const raw = await store.load();
-    const exp = L.expirePendingOrders(raw);
-    if (exp.changed) await store.save(exp.state);
-    return exp.state;
+    const expOrders = L.expirePendingOrders(raw);
+    const expDeposits = L.expirePendingDeposits(expOrders.state);
+    if (expOrders.changed || expDeposits.changed) await store.save(expDeposits.state);
+    return expDeposits.state;
   }
   function ownOrders(state, userId) {
     return state.orders.filter((ord) => String(ord.telegramUserId) === String(userId));
@@ -210,7 +231,7 @@ function createHandler(options) {
       id: deposit.id,
       amountPaise: deposit.amountPaise,
       remark: 'ANOTE OFFICIAL wallet deposit',
-    }, { fetchImpl, publicUrl: cfg.publicUrl || 'https://anote-official.vercel.app' });
+    }, { ...exnPayOpts, publicUrl: cfg.publicUrl || 'https://anote-official.vercel.app' });
     const deposits = state.deposits.map((d) => (d.id === deposit.id ? { ...d, payment } : d));
     const next = { ...state, deposits };
     await store.save(next);
@@ -412,7 +433,8 @@ function createHandler(options) {
             ok: true,
             order: made.order,
             payment: setup,
-            paymentError: 'Payment page could not be created right now. Your order is not placed yet — please tap Pay now in the Orders tab to try again.',
+            paymentError: paymentPageError(e, 'Orders') +
+              ' Your order is not placed yet.',
           });
         }
       }
@@ -441,7 +463,7 @@ function createHandler(options) {
             chargedAmount: attached.payment.chargedAmount,
           });
         } catch (e) {
-          return sendJson(res, 502, { ok: false, error: 'PAYMENT_PAGE_FAILED', message: 'Payment page could not be created right now. Please try again in a minute.' });
+          return sendJson(res, 502, { ok: false, error: e.code || 'PAYMENT_PAGE_FAILED', message: paymentPageError(e, 'Orders') });
         }
       }
 
@@ -459,11 +481,11 @@ function createHandler(options) {
           return sendJson(res, 404, { ok: false, error: 'ORDER_NOT_FOUND' });
         }
         try {
-          const verdict = await checkExnPayStatus(cfg.payment, order.id, fetchImpl);
+          const verdict = await checkExnPayStatus(cfg.payment, order.id, exnPayOpts);
           const applied = await applyPaymentVerdict(state, order, verdict.txnStatus, verdict.utr);
           return sendJson(res, 200, { ok: true, order: applied.order, txnStatus: verdict.txnStatus });
         } catch (e) {
-          return sendJson(res, 502, { ok: false, error: 'STATUS_CHECK_FAILED', message: 'Could not check payment status right now. Please try again in a minute.' });
+          return sendJson(res, 502, { ok: false, error: e.code || 'STATUS_CHECK_FAILED', message: paymentStatusError(e) });
         }
       }
 
@@ -522,16 +544,17 @@ function createHandler(options) {
         await store.save(made.state);
         try {
           const attached = await attachDepositPayment(made.state, made.deposit);
-          return sendJson(res, 201, {
-            ok: true, deposit: attached.deposit,
+          return sendJson(res, made.reused ? 200 : 201, {
+            ok: true, deposit: attached.deposit, reused: Boolean(made.reused),
             paymentUrl: attached.payment.paymentUrl,
             chargedAmount: attached.payment.chargedAmount,
             wallet: walletInfo(attached.state, String(auth.user.id)),
           });
         } catch (e) {
-          return sendJson(res, 201, {
-            ok: true, deposit: made.deposit,
-            paymentError: 'Payment page could not be created right now. Your deposit is saved — please tap Pay now in the Wallet tab to try again.',
+          return sendJson(res, made.reused ? 200 : 201, {
+            ok: true, deposit: made.deposit, reused: Boolean(made.reused),
+            paymentError: paymentPageError(e, 'Wallet') +
+              ' Your deposit is saved.',
             wallet: walletInfo(made.state, String(auth.user.id)),
           });
         }
@@ -550,7 +573,10 @@ function createHandler(options) {
           return sendJson(res, 404, { ok: false, error: 'DEPOSIT_NOT_FOUND' });
         }
         if (deposit.status !== 'pending') {
-          return sendJson(res, 409, { ok: false, error: 'DEPOSIT_NOT_PENDING', message: 'This deposit is not waiting for payment.' });
+          return sendJson(res, 409, { ok: false, error: 'DEPOSIT_NOT_PENDING',
+            message: deposit.status === 'expired'
+              ? 'This deposit expired because it was not paid in 30 minutes. Please add money again.'
+              : 'This deposit is not waiting for payment.' });
         }
         try {
           const attached = await attachDepositPayment(state, deposit);
@@ -560,7 +586,7 @@ function createHandler(options) {
             chargedAmount: attached.payment.chargedAmount,
           });
         } catch (e) {
-          return sendJson(res, 502, { ok: false, error: 'PAYMENT_PAGE_FAILED', message: 'Payment page could not be created right now. Please try again in a minute.' });
+          return sendJson(res, 502, { ok: false, error: e.code || 'PAYMENT_PAGE_FAILED', message: paymentPageError(e, 'Wallet') });
         }
       }
 
@@ -577,14 +603,14 @@ function createHandler(options) {
           return sendJson(res, 404, { ok: false, error: 'DEPOSIT_NOT_FOUND' });
         }
         try {
-          const verdict = await checkExnPayStatus(cfg.payment, deposit.id, fetchImpl);
+          const verdict = await checkExnPayStatus(cfg.payment, deposit.id, exnPayOpts);
           const applied = await applyDepositVerdict(state, deposit, verdict.txnStatus, verdict.utr);
           return sendJson(res, 200, {
             ok: true, deposit: applied.deposit, txnStatus: verdict.txnStatus,
             wallet: walletInfo(applied.state, String(auth.user.id)),
           });
         } catch (e) {
-          return sendJson(res, 502, { ok: false, error: 'STATUS_CHECK_FAILED', message: 'Could not check deposit status right now. Please try again in a minute.' });
+          return sendJson(res, 502, { ok: false, error: e.code || 'STATUS_CHECK_FAILED', message: paymentStatusError(e) });
         }
       }
 

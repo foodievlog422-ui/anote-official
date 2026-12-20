@@ -15,6 +15,7 @@ async function withServer(overrides, fn) {
     config: cfg,
     store: (overrides && overrides.store) || createMemoryStore(overrides && overrides.seed),
     fetchImpl: overrides && overrides.fetchImpl,
+    exnPayRetryDelaysMs: [0, 0],
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = 'http://127.0.0.1:' + server.address().port;
@@ -536,6 +537,51 @@ test('wallet deposit webhook + poll: credit exactly once, FAILURE no credit', as
     assert.equal(failed.json.deposit.status, 'failed');
     wallet = (await api(base, 'GET', '/api/wallet')).json.wallet;
     assert.equal(wallet.balancePaise, 14900, 'failed deposit adds nothing');
+  });
+});
+
+test('wallet deposit dedupe + busy error: repeat Add money reuses pending deposit', async () => {
+  let createCalls = 0;
+  const busyFetch = async (url, opts) => {
+    if (url.endsWith('/api/create-order')) {
+      createCalls++;
+      // Plain-text 429 like EXN Pay /health returned on 2026-12-20.
+      return { status: 429, headers: { get: () => null },
+        json: async () => { throw new Error('not json'); } };
+    }
+    return { status: 200, headers: { get: () => null },
+      json: async () => ({ result: { txnStatus: 'PENDING' } }) };
+  };
+  await withServer({ config: exnPayConfig(), fetchImpl: busyFetch }, async (base) => {
+    const first = await api(base, 'POST', '/api/wallet/deposit', { amountRupees: 149 });
+    assert.equal(first.status, 201);
+    assert.match(first.json.paymentError,
+      /Payment service is busy — please wait a minute and tap Pay now in the Wallet tab/);
+    const second = await api(base, 'POST', '/api/wallet/deposit', { amountRupees: 149 });
+    assert.equal(second.status, 200);
+    assert.equal(second.json.reused, true);
+    assert.equal(second.json.deposit.id, first.json.deposit.id);
+    const wallet = (await api(base, 'GET', '/api/wallet')).json.wallet;
+    assert.equal(wallet.deposits.length, 1, 'no duplicate pending deposits');
+    assert.ok(createCalls >= 6, 'each attempt retried twice before giving up');
+  });
+});
+
+test('wallet deposit expiry via API: old pending expires, Pay now explains', async () => {
+  const old = { id: 'WALLET-OLD1', telegramUserId: 'demo-user', amountPaise: 14900,
+    status: 'pending', at: new Date(Date.now() - 31 * 60 * 1000).toISOString(),
+    creditedAt: null, payment: null, utr: '' };
+  await withServer({ config: exnPayConfig(), fetchImpl: walletFakeFetch([], { value: 'PENDING' }),
+    seed: { orders: [], wallets: {}, deposits: [old] } }, async (base) => {
+    const wallet = (await api(base, 'GET', '/api/wallet')).json.wallet;
+    assert.equal(wallet.deposits[0].status, 'expired');
+    const pay = await api(base, 'POST', '/api/wallet/deposits/WALLET-OLD1/pay', {});
+    assert.equal(pay.status, 409);
+    assert.match(pay.json.message, /expired because it was not paid in 30 minutes/);
+    // Adding money again creates a fresh deposit instead of reusing expired.
+    const fresh = await api(base, 'POST', '/api/wallet/deposit', { amountRupees: 149 });
+    assert.equal(fresh.status, 201);
+    assert.notEqual(fresh.json.deposit.id, 'WALLET-OLD1');
   });
 });
 

@@ -18,15 +18,80 @@ function exnPayReady(paymentCfg) {
   return Boolean(paymentCfg && (paymentCfg.apiKey || '').trim());
 }
 
-async function postForm(url, fields, fetchImpl) {
-  const doFetch = fetchImpl || fetch;
-  const res = await doFetch(url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams(fields).toString(),
-  });
-  const json = await res.json().catch(() => ({}));
-  return { httpStatus: res.status, json };
+const DEFAULT_RETRY_DELAYS_MS = [1500, 4000];
+const MAX_RETRY_AFTER_MS = 10000;
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+function retryAfterMs(res) {
+  try {
+    const raw = res && res.headers && typeof res.headers.get === 'function'
+      ? res.headers.get('retry-after') : null;
+    if (!raw) return null;
+    const seconds = Number(raw);
+    const ms = Number.isFinite(seconds)
+      ? seconds * 1000
+      : Date.parse(raw) - Date.now();
+    if (!Number.isFinite(ms) || ms <= 0) return null;
+    return Math.min(ms, MAX_RETRY_AFTER_MS);
+  } catch (e) { return null; }
+}
+function exnPayError(message, code, httpStatus) {
+  const err = new Error(message);
+  err.code = code;
+  err.httpStatus = httpStatus || null;
+  err.rateLimited = code === 'EXNPAY_RATE_LIMITED';
+  return err;
+}
+function looksRateLimited(httpStatus, json) {
+  if (httpStatus === 429) return true;
+  const msg = String((json && json.message) || '');
+  return /too many requests|rate.?limit/i.test(msg);
+}
+
+// POST with bounded retry on transient failures only: HTTP 429, HTTP 5xx
+// and network errors (2 retries, 1.5s then 4s; Retry-After honoured up to
+// a 10s cap). 4xx validation/auth answers are never retried. Retrying
+// create-order is safe: the same order_id is resent and EXN Pay re-fetches
+// the existing payment page idempotently.
+async function postForm(url, fields, opts) {
+  const o = typeof opts === 'function' ? { fetchImpl: opts } : (opts || {});
+  const doFetch = o.fetchImpl || fetch;
+  const doSleep = o.sleepImpl || sleep;
+  const delays = Array.isArray(o.retryDelaysMs) ? o.retryDelaysMs : DEFAULT_RETRY_DELAYS_MS;
+  const body = new URLSearchParams(fields).toString();
+  let lastError = null;
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
+    let res;
+    try {
+      res = await doFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body,
+      });
+    } catch (e) {
+      lastError = exnPayError('EXN Pay is unreachable right now', 'EXNPAY_UNAVAILABLE', null);
+      if (attempt < delays.length) { await doSleep(delays[attempt]); continue; }
+      throw lastError;
+    }
+    const json = await res.json().catch(() => ({}));
+    const httpStatus = res.status;
+    const rateLimited = looksRateLimited(httpStatus, json);
+    const transient = rateLimited || httpStatus >= 500;
+    if (transient && attempt < delays.length) {
+      await doSleep(retryAfterMs(res) != null ? retryAfterMs(res) : delays[attempt]);
+      continue;
+    }
+    if (rateLimited) {
+      throw exnPayError('EXN Pay rate limit reached', 'EXNPAY_RATE_LIMITED', httpStatus);
+    }
+    if (httpStatus >= 500) {
+      throw exnPayError('EXN Pay is unavailable right now', 'EXNPAY_UNAVAILABLE', httpStatus);
+    }
+    return { httpStatus, json };
+  }
+  throw lastError || exnPayError('EXN Pay request failed', 'EXNPAY_UNAVAILABLE', null);
 }
 
 // Create (or idempotently re-fetch) the EXN Pay payment page for an order.
@@ -47,10 +112,11 @@ async function createExnPayOrder(paymentCfg, order, opts) {
     fields.webhook_url = o.publicUrl + '/api/exnpay/webhook';
     fields.redirect_url = o.publicUrl + '/#orders';
   }
-  const { json } = await postForm(base + '/api/create-order', fields, o.fetchImpl);
+  const { httpStatus, json } = await postForm(base + '/api/create-order', fields, o);
   const result = json && json.result;
   if (!json || json.status !== true || !result || !result.payment_url) {
-    throw new Error((json && json.message) || 'EXN Pay could not create the payment page');
+    throw exnPayError((json && json.message) || 'EXN Pay could not create the payment page',
+      'EXNPAY_REJECTED', httpStatus);
   }
   return {
     provider: 'exnpay',
@@ -61,15 +127,16 @@ async function createExnPayOrder(paymentCfg, order, opts) {
   };
 }
 
-async function checkExnPayStatus(paymentCfg, orderId, fetchImpl) {
+async function checkExnPayStatus(paymentCfg, orderId, fetchImplOrOpts) {
   const base = (paymentCfg.baseUrl || 'https://exn-pay.onrender.com').replace(/\/+$/, '');
-  const { json } = await postForm(base + '/api/check-order-status', {
+  const { httpStatus, json } = await postForm(base + '/api/check-order-status', {
     user_token: paymentCfg.apiKey,
     order_id: orderId,
-  }, fetchImpl);
+  }, fetchImplOrOpts);
   const result = json && json.result;
   if (!result || !result.txnStatus) {
-    throw new Error((json && json.message) || 'EXN Pay status check failed');
+    throw exnPayError((json && json.message) || 'EXN Pay status check failed',
+      'EXNPAY_REJECTED', httpStatus);
   }
   return {
     txnStatus: String(result.txnStatus).toUpperCase(),

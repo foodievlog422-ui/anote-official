@@ -264,6 +264,48 @@ test('wallet deposit credit: SUCCESS credits exactly once, FAILURE never', () =>
   assert.equal(L.walletBalancePaise(failed.state, '222'), 0);
 });
 
+test('wallet deposit dedupe: same user+amount pending reused, no duplicates', () => {
+  const first = L.createDeposit(L.createState(), '111', 14900,
+    { id: 'WALLET-D1', at: '2026-12-20T09:30:00Z' });
+  assert.equal(first.reused, false);
+  const again = L.createDeposit(first.state, '111', 14900,
+    { id: 'WALLET-D2', at: '2026-12-20T09:31:00Z' });
+  assert.equal(again.reused, true);
+  assert.equal(again.deposit.id, 'WALLET-D1');
+  assert.equal(again.state.deposits.length, 1);
+  // Different amount or different user still creates a new deposit.
+  const otherAmt = L.createDeposit(again.state, '111', 50000,
+    { id: 'WALLET-D3', at: '2026-12-20T09:32:00Z' });
+  assert.equal(otherAmt.reused, false);
+  const otherUser = L.createDeposit(otherAmt.state, '222', 14900,
+    { id: 'WALLET-D4', at: '2026-12-20T09:32:00Z' });
+  assert.equal(otherUser.reused, false);
+  assert.equal(otherUser.state.deposits.length, 3);
+});
+
+test('wallet deposit expiry: pending 30m+ expires; late SUCCESS still credits', () => {
+  const made = L.createDeposit(L.createState(), '111', 14900,
+    { id: 'WALLET-E1', at: '2026-12-20T09:30:00Z' });
+  const fresh = L.expirePendingDeposits(made.state, Date.parse('2026-12-20T09:59:00Z'));
+  assert.equal(fresh.changed, false);
+  const exp = L.expirePendingDeposits(made.state, Date.parse('2026-12-20T10:01:00Z'));
+  assert.equal(exp.changed, true);
+  assert.equal(exp.state.deposits[0].status, 'expired');
+  assert.equal(L.walletBalancePaise(exp.state, '111'), 0);
+  // After expiry a fresh same-amount deposit is created, not reused.
+  const recreated = L.createDeposit(exp.state, '111', 14900,
+    { id: 'WALLET-E2', at: '2026-12-20T10:02:00Z' });
+  assert.equal(recreated.reused, false);
+  assert.equal(recreated.state.deposits.length, 2);
+  // Customer actually paid the old page late: SUCCESS still credits once.
+  const late = L.applyDepositVerdict(recreated.state, 'WALLET-E1', 'SUCCESS', 'UTRLATE');
+  assert.equal(late.deposit.status, 'credited');
+  assert.equal(L.walletBalancePaise(late.state, '111'), 14900);
+  const lateAgain = L.applyDepositVerdict(late.state, 'WALLET-E1', 'SUCCESS', 'UTRLATE');
+  assert.equal(lateAgain.changed, false);
+  assert.equal(L.walletBalancePaise(lateAgain.state, '111'), 14900);
+});
+
 test('wallet pay: deducts balance, order paid; insufficient rejected', () => {
   let { state } = L.createDeposit(L.createState(), '111', 49900, { id: 'WALLET-3' });
   state = L.applyDepositVerdict(state, 'WALLET-3', 'SUCCESS', 'UTR3').state;
