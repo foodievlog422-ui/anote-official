@@ -131,7 +131,12 @@ function createHandler(options) {
     }
     return prices;
   }
-  function publicOrder(ord) { return ord; } // orders hold no secrets
+  function publicOrder(ord) {
+    // Orders hold no secrets. statusLabel is the exact customer wording;
+    // refundPending flags a rejected paid order awaiting the owner's
+    // manual refund (EXN Pay has no refund API).
+    return { ...ord, statusLabel: L.statusLabel(ord.status), refundPending: ord.status === 'rejected' };
+  }
 
   async function handler(req, res) {
     const url = new URL(req.url, 'http://127.0.0.1');
@@ -214,7 +219,7 @@ function createHandler(options) {
         const auth = authenticate(req, res);
         if (!auth) return;
         const state = store.load();
-        return sendJson(res, 200, { ok: true, orders: ownOrders(state, String(auth.user.id)) });
+        return sendJson(res, 200, { ok: true, orders: ownOrders(state, String(auth.user.id)).map(publicOrder) });
       }
 
       if (req.method === 'POST' && pathname === '/api/orders') {
@@ -370,7 +375,7 @@ function createHandler(options) {
       if (req.method === 'GET' && pathname === '/api/admin/orders') {
         const auth = requireAdmin(req, res);
         if (!auth) return;
-        return sendJson(res, 200, { ok: true, orders: store.load().orders });
+        return sendJson(res, 200, { ok: true, orders: store.load().orders.map(publicOrder) });
       }
 
       const forwardMatch = pathname.match(/^\/api\/admin\/orders\/([^/]+)\/forward$/);
@@ -380,6 +385,33 @@ function createHandler(options) {
         const order = store.load().orders.find((x) => x.id === forwardMatch[1]);
         if (!order) return sendJson(res, 404, { ok: false, error: 'ORDER_NOT_FOUND' });
         return sendJson(res, 200, { ok: true, text: L.formatOrderForTeam(order) });
+      }
+
+      // Owner decision on a PAID order: Approve (delivery within 7 days)
+      // or Reject (manual refund pending, budget/eligibility released).
+      // Idempotent; only paid orders can be decided.
+      const decisionMatch = pathname.match(/^\/api\/admin\/orders\/([^/]+)\/(approve|reject)$/);
+      if (req.method === 'POST' && decisionMatch) {
+        const auth = requireAdmin(req, res);
+        if (!auth) return;
+        const state = store.load();
+        const existing = state.orders.find((x) => x.id === decisionMatch[1]);
+        if (!existing) return sendJson(res, 404, { ok: false, error: 'ORDER_NOT_FOUND' });
+        const target = decisionMatch[2] === 'approve' ? 'approved' : 'rejected';
+        try {
+          const result = L.setOrderStatus(state, existing.id, target);
+          store.save(result.state);
+          return sendJson(res, 200, {
+            ok: true,
+            order: publicOrder(result.order),
+            budget: L.budgetSummary(result.state, lcfg),
+          });
+        } catch (e) {
+          return sendJson(res, 409, {
+            ok: false, error: 'BAD_TRANSITION',
+            message: 'Only a paid order can be approved or rejected. This order is ' + L.statusLabel(existing.status) + '.',
+          });
+        }
       }
 
       const statusMatch = pathname.match(/^\/api\/admin\/orders\/([^/]+)\/status$/);
@@ -395,7 +427,7 @@ function createHandler(options) {
           store.save(result.state);
           return sendJson(res, 200, {
             ok: true,
-            order: result.order,
+            order: publicOrder(result.order),
             budget: L.budgetSummary(result.state, lcfg),
           });
         } catch (e) {

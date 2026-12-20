@@ -50,15 +50,21 @@ the owner pastes it himself. It must never be sent in chat or committed.
   `GET|POST /api/orders`, `POST /api/orders/:id/cancel`,
   `GET /api/admin/summary`, `GET /api/admin/orders`,
   `GET /api/admin/orders/:id/forward`,
+  `POST /api/admin/orders/:id/approve`, `POST /api/admin/orders/:id/reject`,
   `POST /api/admin/orders/:id/status`, `POST /tg/webhook`.
 - **Server-side enforcement** (`logic.js`, same code as UI + tests):
   first-purchase 70% OFF pre-applied **once per Telegram user id**
   (Monthly ₹319 → ₹95.70, Annual ₹2,399 → ₹719.70/year), ₹35,000 sponsor
   budget tracker with auto-stop, order lifecycle
-  `pending_payment → paid → sent_to_team → delivered` (delivery note
-  required), failed/cancelled/refunded releases budget + eligibility.
+  `pending_payment → paid → approved → delivered` (owner delivers within
+  7 days of approval; delivery note required) or `paid → rejected`
+  (manual refund pending — EXN Pay has no refund API).
+  **No wallet top-up to buy**: customers pay directly per order on the
+  EXN Pay page; the Wallet tab is balance/payment-history display only.
+  Failed/cancelled/refunded/rejected releases budget + first-purchase
+  eligibility; approve/reject are idempotent and paid-only.
 - **Other products** — Free Fire Diamonds (all servers), BGMI UC,
-  Amazon Pay / Flipkart show "Price jald aa rahi hai", not buyable.
+  Amazon Pay / Flipkart show "Price coming soon", not buyable.
   No prices invented.
 - **Bot skeleton** (`telegram.js`) — initData verification, pure
   `/start` `/orders` `/help` reply builder with Mini App button, and
@@ -124,7 +130,7 @@ step: test a real small order end-to-end and confirm delivery.
 
 ## Tests
 
-32 tests pass (`npm test`): logic tests (prices, 70% maths, budget,
+36 tests pass (`npm test`): logic tests (prices, 70% maths, budget,
 lifecycle, forward text, payment gating + key non-exposure) plus server
 tests (bootstrap/prices, order lifecycle, initData auth, Telegram
 webhook, static design checks) plus EXN Pay tests with injected fake

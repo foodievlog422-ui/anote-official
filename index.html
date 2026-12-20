@@ -325,6 +325,10 @@
   .badge.solid { background: linear-gradient(135deg, #15803d, #65a30d); color: #fff; border-color: transparent; }
   .badge.info { background: rgba(37,99,235,.16); color: #93c5fd; border-color: rgba(37,99,235,.4); }
   .badge.muted-b { background: var(--surface-3); color: var(--muted); border-color: var(--line); }
+  .badge.danger { background: rgba(220,38,38,.16); color: #fca5a5; border-color: rgba(220,38,38,.45); }
+  .btn.danger { background: linear-gradient(135deg, #dc2626, #e4572e); color: #fff; }
+  .decision-row { display: flex; gap: 8px; margin-top: 10px; }
+  .decision-row .btn { flex: 1; margin-top: 0; }
   .empty { text-align: center; color: var(--muted); font-size: 13.5px; padding: 38px 16px; line-height: 1.6; }
   .empty svg { width: 44px; height: 44px; margin: 0 auto 12px; display: block; color: var(--faint); }
   .empty b { color: var(--text); font-size: 15px; display: block; margin-bottom: 4px; }
@@ -585,13 +589,11 @@
     ['freefire', 'Free Fire', '#e4572e'], ['bgmi', 'BGMI', '#d97706'],
     ['giftcards', 'Gift Cards', '#f59e0b']
   ];
-  var STATUS_LABEL = {
-    pending_payment: 'Pending payment', paid: 'Paid', sent_to_team: 'Processing',
-    delivered: 'Delivered', refunded: 'Refunded', failed: 'Payment failed', cancelled: 'Cancelled'
-  };
+  var STATUS_LABEL = L.STATUS_LABEL;
   function badgeCls(status) {
-    if (status === 'delivered' || status === 'paid') return 'badge solid';
-    if (status === 'sent_to_team') return 'badge info';
+    if (status === 'delivered' || status === 'approved') return 'badge solid';
+    if (status === 'paid' || status === 'sent_to_team') return 'badge info';
+    if (status === 'rejected' || status === 'failed') return 'badge danger';
     if (status === 'pending_payment') return 'badge';
     return 'badge muted-b';
   }
@@ -641,7 +643,7 @@
 
   function trustStrip() {
     return '<div class="trust rise"' + delay(1) + '>' +
-      '<div class="t">' + ICON.bolt.replace('currentColor', '#f59e0b') + '<b>Fast delivery</b><span>Processing starts right after you order</span></div>' +
+      '<div class="t">' + ICON.bolt.replace('currentColor', '#f59e0b') + '<b>Delivery in 7 days</b><span>After your paid order is approved</span></div>' +
       '<div class="t">' + ICON.shield.replace('currentColor', '#4ade80') + '<b>Safe order</b><span>Track your status at every step</span></div>' +
       '<div class="t">' + ICON.headset.replace('currentColor', '#93c5fd') + '<b>Support</b><span>Message the bot anytime</span></div></div>';
   }
@@ -678,8 +680,8 @@
   function howItWorks() {
     return '<section class="steps rise"' + delay(6) + '><h3>How ordering works</h3>' +
       '<div class="step"><div class="n">1</div><div><b>Choose a product</b><span>Pick a plan — your discount is already applied.</span></div></div>' +
-      '<div class="step"><div class="n">2</div><div><b>Enter your details</b><span>Add the username / UID for delivery.</span></div></div>' +
-      '<div class="step"><div class="n">3</div><div><b>Get your delivery</b><span>Track live status in the Orders tab.</span></div></div></section>';
+      '<div class="step"><div class="n">2</div><div><b>Pay directly for your order</b><span>No wallet top-up needed — pay on the secure EXN Pay page.</span></div></div>' +
+      '<div class="step"><div class="n">3</div><div><b>Approval, then delivery</b><span>Approved orders are delivered within 7 days. Track status in Orders.</span></div></div></section>';
   }
 
   function homeView() {
@@ -730,7 +732,7 @@
     var setup = serverMode && serverPayment ? serverPayment : L.paymentSetup();
     if (setup.ready) {
       return '<div class="paybox">' + ICON.shield + '<div><b>Secure UPI payment by EXN Pay</b><br>' +
-        esc(setup.instructions || 'After confirming, the payment page will open. Pay the exact amount shown on the payment page — a few paise may be added for auto-verification. Your order is marked Paid automatically.') + '</div></div>';
+        esc(setup.instructions || 'No wallet top-up needed. After confirming, the EXN Pay payment page will open — pay directly for this order. Pay the exact amount shown on the payment page; a few paise may be added for auto-verification. Your order is marked Paid automatically, then waits for approval.') + '</div></div>';
     }
     return '<div class="paybox">' + ICON.alert + '<div><b>Payment setup is pending</b><br>' +
       'Please do not send payment yet. Your order will be created as Pending payment — ' +
@@ -774,20 +776,32 @@
       html += '<div class="note" style="margin-top:7px">Customer: ' + esc(o.customerTelegram || '-') +
         '<br>Delivery target: ' + esc(o.deliveryTarget || '-') +
         (o.deliveryNote ? '<br>Delivery note: ' + esc(o.deliveryNote) : '') + '</div>' +
-        '<button class="btn ghost small" data-copy="' + esc(o.id) + '">' + ICON.copy + 'Copy text for the team</button>';
+        '<button class="btn ghost small" data-copy="' + esc(o.id) + '">' + ICON.copy + 'Copy order details</button>';
       if (o.status === 'pending_payment') {
         html += '<button class="btn small" data-status="paid" data-id="' + esc(o.id) + '">Mark as Paid</button>' +
           '<button class="btn ghost small" data-status="failed" data-id="' + esc(o.id) + '">Payment failed</button>' +
           '<button class="btn ghost small" data-status="cancelled" data-id="' + esc(o.id) + '">Cancel</button>';
       } else if (o.status === 'paid') {
-        html += '<button class="btn small" data-status="sent_to_team" data-id="' + esc(o.id) + '">Sent to team</button>' +
-          '<button class="btn ghost small" data-status="refunded" data-id="' + esc(o.id) + '">Refund</button>';
-      } else if (o.status === 'sent_to_team') {
+        html += '<div class="note" style="margin-top:7px">Paid order waiting for your decision.</div>' +
+          '<div class="decision-row">' +
+          '<button class="btn small" data-decision="approve" data-id="' + esc(o.id) + '">Approve</button>' +
+          '<button class="btn danger small" data-decision="reject" data-id="' + esc(o.id) + '">Reject</button></div>';
+      } else if (o.status === 'approved' || o.status === 'sent_to_team') {
         html += '<label class="f">Delivery note (required before Delivered)</label>' +
           '<input class="f" data-note="' + esc(o.id) + '" placeholder="e.g. Premium gifted to @username" value="' + esc(noteDraft[o.id] || '') + '">' +
           '<button class="btn small" data-status="delivered" data-id="' + esc(o.id) + '">Mark as Delivered</button>' +
           '<button class="btn ghost small" data-status="refunded" data-id="' + esc(o.id) + '">Refund</button>';
+      } else if (o.status === 'rejected') {
+        html += '<div class="note" style="margin-top:7px;color:#fca5a5"><b>Refund pending:</b> EXN Pay has no refund API — refund ' +
+          L.formatINR(o.payablePaise) + ' to the customer manually, then mark it refunded.</div>' +
+          '<button class="btn ghost small" data-status="refunded" data-id="' + esc(o.id) + '">Mark refund sent</button>';
       }
+    } else if (o.status === 'approved') {
+      html += '<div class="note" style="margin-top:7px">Approved — delivery within 7 days.</div>';
+    } else if (o.status === 'rejected') {
+      html += '<div class="note" style="margin-top:7px">Rejected. Your refund will be sent manually by the owner.</div>';
+    } else if (o.status === 'paid') {
+      html += '<div class="note" style="margin-top:7px">Payment received. Your order is waiting for approval.</div>';
     } else if (o.status === 'pending_payment' && serverMode) {
       var payReady = serverPayment && serverPayment.ready;
       if (payReady) {
@@ -814,13 +828,23 @@
 
   function walletView() {
     var setup = serverMode && serverPayment ? serverPayment : L.paymentSetup();
+    var history = myOrders().slice().reverse().slice(0, 5);
     return '<h2 class="page">Wallet</h2>' +
       '<section class="wallet-card rise"><div class="bal-k">ANOTE WALLET BALANCE</div>' +
       '<div class="bal">₹0.00</div>' +
       '<div class="note" style="color:rgba(255,255,255,.75)">Payment setup: <b style="color:#fff">' +
       (setup.ready ? 'Ready' : 'Pending') + '</b></div></section>' +
-      paymentBox() +
-      '<div class="note" style="margin-top:11px">Adding money to the wallet goes live after payment setup.</div>';
+      '<div class="offer-line">' + ICON.shield + '<span>No wallet top-up is needed to buy. Pay directly for each order on the secure EXN Pay payment page.</span></div>' +
+      '<div class="section-head"><h2>Payment history</h2><span>' + myOrders().length + ' orders</span></div>' +
+      (history.length
+        ? history.map(function (o, i) {
+            return '<article class="order rise"' + delay(i) + '><div class="row"><div>' +
+              '<div style="font-weight:950;font-size:14px">' + esc(o.productName) + ' (' + esc(o.planLabel) + ')</div>' +
+              '<div class="note">Order ID: ' + esc(o.id) + '</div></div>' +
+              '<span class="' + badgeCls(o.status) + '">' + esc(STATUS_LABEL[o.status] || o.status) + '</span></div>' +
+              '<div class="row" style="margin-top:8px"><span class="note">Order amount</span><b>' + L.formatINR(o.payablePaise) + '</b></div></article>';
+          }).join('')
+        : '<div class="empty">' + ICON.receipt + '<b>No payments yet</b>Your order payments will appear here.</div>');
   }
 
   function profileView() {
@@ -852,9 +876,9 @@
       '<div class="stat">' +
       '<div class="box"><div class="v">' + L.formatINR(b.budgetPaise) + '</div><div class="k">TOTAL BUDGET</div></div>' +
       '<div class="box"><div class="v">' + L.formatINR(b.heldPaise) + '</div><div class="k">USE / RESERVE</div></div>' +
-      '<div class="box"><div class="v">' + L.formatINR(b.remainingPaise) + '</div><div class="k">BAAKI BUDGET</div></div></div>' +
+      '<div class="box"><div class="v">' + L.formatINR(b.remainingPaise) + '</div><div class="k">REMAINING BUDGET</div></div></div>' +
       '<div class="paybox">' + ICON.alert + '<div><b>Payment setup:</b> ' + (setup.ready ? 'Ready' : 'Pending — EXN Pay API key not added yet') +
-      '<br><b>Team destination:</b> ' + (teamDestinationSet ? 'Set' : 'not added yet — copy the order text and send it yourself') + '.</div></div>' +
+      '<br>Paid orders wait for your Approve / Reject. Approved = delivery within 7 days by you. Rejected = manual refund pending.</div></div>' +
       '<div class="section-head"><h2>All orders</h2><span>' + allOrders().length + ' total</span></div>' +
       (allOrders().length
         ? allOrders().slice().reverse().map(function (o, i) { return orderCard(o, true, i); }).join('')
@@ -926,12 +950,12 @@
         var oid = el.getAttribute('data-copy');
         if (serverMode) {
           apiFetch('/api/admin/orders/' + encodeURIComponent(oid) + '/forward')
-            .then(function (r) { copyText(r.text, function () { toast('Order text copied — send it to the team'); }); })
+            .then(function (r) { copyText(r.text, function () { toast('Order details copied'); }); })
             .catch(function (e) { toast(e.message); });
           return;
         }
         var order = state.orders.find(function (o) { return o.id === oid; });
-        if (order) copyText(L.formatOrderForTeam(order), function () { toast('Order text copied — send it to the team'); });
+        if (order) copyText(L.formatOrderForTeam(order), function () { toast('Order details copied'); });
       });
     });
     document.querySelectorAll('[data-status]').forEach(function (el) {
@@ -957,6 +981,29 @@
         }
       });
     });
+    document.querySelectorAll('[data-decision]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        var id = el.getAttribute('data-id'), decision = el.getAttribute('data-decision');
+        var question = decision === 'approve'
+          ? 'Approve order ' + id + '? Customer will see: Approved — delivery within 7 days.'
+          : 'Reject order ' + id + '? Customer will see: Rejected. You must refund manually.';
+        if (!window.confirm(question)) return;
+        if (serverMode) {
+          apiFetch('/api/admin/orders/' + encodeURIComponent(id) + '/' + decision, {
+            method: 'POST', body: '{}'
+          }).then(function () { return refreshBootstrap(); }).then(function () {
+            render();
+            toast(decision === 'approve' ? 'Approved — delivery within 7 days' : 'Rejected — refund pending');
+          }).catch(function (e) { toast(e.message); });
+          return;
+        }
+        try {
+          var res = L.setOrderStatus(state, id, decision === 'approve' ? 'approved' : 'rejected');
+          state = res.state; save(); render();
+          toast(decision === 'approve' ? 'Approved — delivery within 7 days' : 'Rejected — refund pending');
+        } catch (e) { toast(e.message); }
+      });
+    });
     document.querySelectorAll('[data-pay]').forEach(function (el) {
       el.addEventListener('click', function () {
         var id = el.getAttribute('data-pay');
@@ -972,7 +1019,7 @@
           .then(function (r) {
             return refreshBootstrap().then(function () {
               render();
-              toast(r.txnStatus === 'SUCCESS' ? 'Payment confirmed — order Paid'
+              toast(r.txnStatus === 'SUCCESS' ? 'Payment confirmed — waiting for approval'
                 : r.txnStatus === 'FAILURE' ? 'Payment failed — please pay again'
                 : 'Payment not confirmed yet — wait a minute and check again');
             });

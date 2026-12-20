@@ -143,13 +143,21 @@ test('pending order reserves budget; failed payment releases it + eligibility', 
   assert.equal(L.draftOrder(state, 'premium-annual').payablePaise, 71970);
 });
 
-test('order lifecycle: pending -> paid -> sent_to_team -> delivered (note required)', () => {
+test('order lifecycle: pending -> paid -> approved -> delivered (note required)', () => {
   let { state, order } = L.createOrder(L.createState(), 'premium-monthly',
     { customerTelegram: '@buyer', deliveryTarget: '@buyer' }, { id: 'GS-L1' });
   assert.throws(() => L.setOrderStatus(state, 'GS-L1', 'delivered', { deliveryNote: 'x y z' }));
+  assert.throws(() => L.setOrderStatus(state, 'GS-L1', 'approved'), /not allowed/);
+  assert.throws(() => L.setOrderStatus(state, 'GS-L1', 'rejected'), /not allowed/);
   state = L.setOrderStatus(state, 'GS-L1', 'paid').state;
   assert.equal(state.firstPurchaseUsed, true);
-  state = L.setOrderStatus(state, 'GS-L1', 'sent_to_team').state;
+  state = L.setOrderStatus(state, 'GS-L1', 'approved').state;
+  assert.equal(L.statusLabel('approved'), 'Approved — delivery within 7 days');
+  // Idempotent double-approve: no duplicate history, no throw.
+  const again = L.setOrderStatus(state, 'GS-L1', 'approved');
+  assert.equal(again.order.statusHistory.length, 3);
+  state = again.state;
+  assert.throws(() => L.setOrderStatus(state, 'GS-L1', 'rejected'), /not allowed/);
   assert.throws(() => L.setOrderStatus(state, 'GS-L1', 'delivered', {}), /delivery note/);
   const done = L.setOrderStatus(state, 'GS-L1', 'delivered', { deliveryNote: 'Premium gifted to @buyer' });
   assert.equal(done.order.status, 'delivered');
@@ -183,4 +191,31 @@ test('payment setup: OFF until EXN Pay API key env, key never exposed', () => {
   assert.equal(ready.ready, true);
   assert.equal(ready.provider, 'exnpay');
   assert.ok(!JSON.stringify(ready).includes('ep_live_test'), 'key must not leak to client');
+});
+
+test('rejected paid order releases budget + first-purchase eligibility', () => {
+  let { state } = L.createOrder(L.createState(), 'premium-monthly',
+    { customerTelegram: '@buyer', deliveryTarget: '@buyer' }, { id: 'GS-RJ1' });
+  state = L.setOrderStatus(state, 'GS-RJ1', 'paid').state;
+  assert.equal(L.budgetSummary(state).heldPaise, 22330);
+  assert.equal(L.isFirstPurchaseEligible(state), false);
+  state = L.setOrderStatus(state, 'GS-RJ1', 'rejected').state;
+  assert.equal(L.statusLabel('rejected'), 'Rejected');
+  assert.equal(L.budgetSummary(state).heldPaise, 0);
+  assert.equal(L.isFirstPurchaseEligible(state), true);
+  assert.equal(state.firstPurchaseUsed, false);
+  assert.equal(L.draftOrder(state, 'premium-monthly').payablePaise, 9570);
+  // Idempotent reject; cannot approve a rejected order; refund can follow.
+  assert.equal(L.setOrderStatus(state, 'GS-RJ1', 'rejected').order.status, 'rejected');
+  assert.throws(() => L.setOrderStatus(state, 'GS-RJ1', 'approved'), /not allowed/);
+  assert.equal(L.setOrderStatus(state, 'GS-RJ1', 'refunded').order.status, 'refunded');
+});
+
+test('approved order keeps budget + eligibility consumed', () => {
+  let { state } = L.createOrder(L.createState(), 'premium-monthly', {}, { id: 'GS-AP1' });
+  state = L.setOrderStatus(state, 'GS-AP1', 'paid').state;
+  state = L.setOrderStatus(state, 'GS-AP1', 'approved').state;
+  assert.equal(L.budgetSummary(state).heldPaise, 22330);
+  assert.equal(L.isFirstPurchaseEligible(state), false);
+  assert.equal(state.firstPurchaseUsed, true);
 });

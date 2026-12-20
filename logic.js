@@ -60,14 +60,34 @@
     { id: 'flipkart', category: 'giftcards', name: 'Flipkart Gift Card', tag: 'FK', note: 'Gift card code delivery', buyable: false, plans: [] },
   ];
 
-  const ORDER_STATUSES = ['pending_payment', 'paid', 'sent_to_team', 'delivered', 'refunded', 'failed', 'cancelled'];
+  // Owner flow 2026-12-20: customer pays directly per order (NO wallet
+  // top-up gate). A paid order waits for owner Approve/Reject. Approved =
+  // owner delivers within 7 days, then marks Delivered. Rejected = manual
+  // refund by owner (EXN Pay has no refund API), budget + first-purchase
+  // eligibility released. 'sent_to_team' is legacy only.
+  const ORDER_STATUSES = ['pending_payment', 'paid', 'approved', 'rejected', 'sent_to_team', 'delivered', 'refunded', 'failed', 'cancelled'];
+  const STATUS_LABEL = {
+    pending_payment: 'Pending payment',
+    paid: 'Paid — awaiting approval',
+    approved: 'Approved — delivery within 7 days',
+    rejected: 'Rejected',
+    sent_to_team: 'Processing',
+    delivered: 'Delivered',
+    refunded: 'Refunded',
+    failed: 'Payment failed',
+    cancelled: 'Cancelled',
+  };
+  function statusLabel(status) { return STATUS_LABEL[status] || String(status || '').replace(/_/g, ' '); }
   // Statuses that hold sponsor-budget subsidy (reserved or consumed).
-  const BUDGET_HOLDING = ['pending_payment', 'paid', 'sent_to_team', 'delivered'];
+  // Rejected releases it, like failed/refunded.
+  const BUDGET_HOLDING = ['pending_payment', 'paid', 'approved', 'sent_to_team', 'delivered'];
   // Statuses that block a second first-purchase offer for the same user.
-  const OFFER_BLOCKING = ['pending_payment', 'paid', 'sent_to_team', 'delivered'];
+  const OFFER_BLOCKING = ['pending_payment', 'paid', 'approved', 'sent_to_team', 'delivered'];
   const TRANSITIONS = {
     pending_payment: ['paid', 'failed', 'cancelled', 'refunded'],
-    paid: ['sent_to_team', 'refunded'],
+    paid: ['approved', 'rejected', 'refunded'],
+    approved: ['delivered', 'refunded'],
+    rejected: ['refunded'],
     sent_to_team: ['delivered', 'refunded'],
     delivered: ['refunded'],
     refunded: [], failed: [], cancelled: [],
@@ -168,7 +188,7 @@
     return {
       orders,
       firstPurchaseUsed: orders.some(
-        (o) => o.firstPurchaseApplied && ['paid', 'sent_to_team', 'delivered'].includes(o.status)
+        (o) => o.firstPurchaseApplied && ['paid', 'approved', 'sent_to_team', 'delivered'].includes(o.status)
       ),
     };
   }
@@ -201,6 +221,11 @@
     const idx = orders.findIndex((x) => x.id === orderId);
     if (idx === -1) throw new Error('setOrderStatus: order not found ' + orderId);
     const current = orders[idx];
+    if (current.status === status) {
+      // Idempotent: double-tap Approve/Reject (or webhook redelivery)
+      // returns the order unchanged, no duplicate history entry.
+      return { state: syncState(orders), order: current };
+    }
     if (!TRANSITIONS[current.status].includes(status)) {
       throw new Error('setOrderStatus: ' + current.status + ' -> ' + status + ' not allowed');
     }
@@ -250,7 +275,7 @@
           ? ' | Discount: ' + order.discountPercent + '% (-' + formatINR(order.discountPaise) + ')' +
             (order.firstPurchaseApplied ? ' [First purchase]' : '')
           : ' | Discount: none'),
-      'Status: ' + order.status.replace(/_/g, ' '),
+      'Status: ' + statusLabel(order.status),
       'Customer Telegram: ' + (order.customerTelegram || '-'),
       'Delivery target: ' + (order.deliveryTarget || '-'),
     ];
@@ -265,7 +290,7 @@
   }
 
   return {
-    CONFIG, PAYMENT_CONFIG, CATALOG, ORDER_STATUSES,
+    CONFIG, PAYMENT_CONFIG, CATALOG, ORDER_STATUSES, STATUS_LABEL, statusLabel,
     paymentSetup, findPlan, priceFor, createState,
     isFirstPurchaseEligible, budgetSummary, canApplyFirstPurchase,
     draftOrder, createOrder, setOrderStatus, applyOrderOutcome,

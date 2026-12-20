@@ -54,6 +54,20 @@ function signInitDataForTest(fields, botToken) {
   return params.toString();
 }
 
+// Exact customer status wording (mirrors logic.js STATUS_LABEL).
+const STATUS_LABEL = {
+  pending_payment: 'Pending payment',
+  paid: 'Paid — awaiting approval',
+  approved: 'Approved — delivery within 7 days',
+  rejected: 'Rejected',
+  sent_to_team: 'Processing',
+  delivered: 'Delivered',
+  refunded: 'Refunded',
+  failed: 'Payment failed',
+  cancelled: 'Cancelled',
+};
+function statusLabel(status) { return STATUS_LABEL[status] || String(status || '').replace(/_/g, ' '); }
+
 // Pure bot reply builder (no network): returns a sendMessage payload or null.
 function buildBotReply(update, ctx) {
   const c = ctx || {};
@@ -80,7 +94,7 @@ function buildBotReply(update, ctx) {
     const orders = (c.ordersForUser && msg.from) ? c.ordersForUser(String(msg.from.id)) : [];
     const text = orders.length
       ? 'Your orders:\n' + orders.slice(-10).map((o) =>
-          o.id + ' — ' + o.productName + ' (' + o.planLabel + ') — ' + o.status.replace(/_/g, ' ')
+          o.id + ' — ' + o.productName + ' (' + o.planLabel + ') — ' + statusLabel(o.status)
         ).join('\n')
       : 'You have no orders yet. Open the store and place your first order.';
     return Object.assign({ method: 'sendMessage', chat_id: chatId, text }, openAppButton);
@@ -91,7 +105,7 @@ function buildBotReply(update, ctx) {
       chat_id: chatId,
       text:
         botName + ' — Official Store\n/start — open the store\n/orders — view your orders\n/help — this message\n' +
-        '70% OFF is auto-applied on your first purchase. Payment details appear at checkout.',
+        '70% OFF is auto-applied on your first purchase. Pay directly for your order at checkout — no wallet top-up needed.',
     }, openAppButton);
   }
   return Object.assign({
@@ -141,4 +155,4 @@ async function setupBot(cfg, fetchImpl) {
   return results;
 }
 
-module.exports = { verifyInitData, signInitDataForTest, buildBotReply, telegramApi, setupBot };
+module.exports = { verifyInitData, signInitDataForTest, buildBotReply, telegramApi, setupBot, STATUS_LABEL, statusLabel };

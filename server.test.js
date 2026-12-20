@@ -7,7 +7,7 @@ const path = require('path');
 const { createServer } = require('./server.js');
 const { loadConfig } = require('./config.js');
 const { createMemoryStore } = require('./store.js');
-const { verifyInitData, signInitDataForTest, setupBot } = require('./telegram.js');
+const { verifyInitData, signInitDataForTest, setupBot, buildBotReply } = require('./telegram.js');
 
 async function withServer(overrides, fn) {
   const cfg = Object.assign(loadConfig({}), (overrides && overrides.config) || {});
@@ -83,7 +83,13 @@ test('order lifecycle via API + delivery note required + second order full price
     assert.ok(fwd.json.text.includes(id));
 
     assert.equal((await api(base, 'POST', '/api/admin/orders/' + id + '/status', { status: 'paid' })).status, 200);
-    assert.equal((await api(base, 'POST', '/api/admin/orders/' + id + '/status', { status: 'sent_to_team' })).status, 200);
+    const approved = await api(base, 'POST', '/api/admin/orders/' + id + '/approve', {});
+    assert.equal(approved.status, 200);
+    assert.equal(approved.json.order.status, 'approved');
+    assert.equal(approved.json.order.statusLabel, 'Approved — delivery within 7 days');
+    // Idempotent approve; reject after approve is refused.
+    assert.equal((await api(base, 'POST', '/api/admin/orders/' + id + '/approve', {})).status, 200);
+    assert.equal((await api(base, 'POST', '/api/admin/orders/' + id + '/reject', {})).status, 409);
     const noNote = await api(base, 'POST', '/api/admin/orders/' + id + '/status', { status: 'delivered' });
     assert.equal(noNote.status, 409);
     const done = await api(base, 'POST', '/api/admin/orders/' + id + '/status',
@@ -258,6 +264,12 @@ test('static Mini App: ANOTE OFFICIAL, rich multi-colour redesign, no badge/coll
   }
   assert.ok(!/neon|royal/i.test(css), 'no neon/royal theme');
   assert.ok(css.includes('70%') && css.includes('Price coming soon'));
+  // Direct pay per order, NO wallet top-up gate; approve/reject flow copy.
+  assert.ok(css.includes('No wallet top-up is needed to buy'));
+  assert.ok(css.includes('Pay directly for your order'));
+  assert.ok(!/Adding money to the wallet|add money.*wallet|top up.*wallet/i.test(css), 'no wallet-first copy');
+  assert.ok(css.includes('data-decision="approve"') || css.includes("data-decision"));
+  assert.ok(css.includes('Refund pending') && css.includes('no refund API'));
   // English-only UI + OFFICIAL STORE branding + splash + artwork.
   assert.ok(css.includes('OFFICIAL STORE') && css.includes('id="splash"') && css.includes('artwork.webp'));
   assert.ok(!/karo|chahiye|jald|Wapas|bachaoge/.test(css), 'no Hinglish in Mini App UI');
@@ -395,4 +407,42 @@ test('payment gating: no API key -> paymentReady false, /pay 501', async () => {
     const pay = await api(base, 'POST', '/api/orders/' + made.json.order.id + '/pay', {});
     assert.equal(pay.status, 501);
   });
+});
+
+test('admin approve/reject API: only paid, reject releases + refundPending', async () => {
+  await withServer(null, async (base) => {
+    const made = await api(base, 'POST', '/api/orders', {
+      planId: 'premium-monthly', customerTelegram: '@buyer', deliveryTarget: '@buyer',
+    });
+    const id = made.json.order.id;
+    // Cannot decide before payment.
+    assert.equal((await api(base, 'POST', '/api/admin/orders/' + id + '/approve', {})).status, 409);
+    assert.equal((await api(base, 'POST', '/api/admin/orders/' + id + '/reject', {})).status, 409);
+    await api(base, 'POST', '/api/admin/orders/' + id + '/status', { status: 'paid' });
+    const rejected = await api(base, 'POST', '/api/admin/orders/' + id + '/reject', {});
+    assert.equal(rejected.status, 200);
+    assert.equal(rejected.json.order.status, 'rejected');
+    assert.equal(rejected.json.order.statusLabel, 'Rejected');
+    assert.equal(rejected.json.order.refundPending, true);
+    assert.equal(rejected.json.budget.heldPaise, 0);
+    // Idempotent reject; approve after reject refused; eligibility restored.
+    assert.equal((await api(base, 'POST', '/api/admin/orders/' + id + '/reject', {})).status, 200);
+    assert.equal((await api(base, 'POST', '/api/admin/orders/' + id + '/approve', {})).status, 409);
+    const boot = await api(base, 'GET', '/api/bootstrap');
+    assert.equal(boot.json.firstPurchase.eligible, true);
+    assert.equal(boot.json.orders[0].statusLabel, 'Rejected');
+    assert.equal((await api(base, 'POST', '/api/admin/orders/NOPE/approve', {})).status, 404);
+  });
+});
+
+test('bot /orders shows approved/rejected wording in English', () => {
+  const reply = buildBotReply(
+    { message: { chat: { id: 1 }, from: { id: 111 }, text: '/orders' } },
+    { botName: 'ANOTE OFFICIAL', publicUrl: 'https://example.invalid',
+      ordersForUser: () => [
+        { id: 'GS-1', productName: 'Telegram Premium', planLabel: 'Monthly', status: 'approved' },
+        { id: 'GS-2', productName: 'Telegram Premium', planLabel: 'Annual', status: 'rejected' },
+      ] });
+  assert.ok(reply.text.includes('Approved — delivery within 7 days'));
+  assert.ok(reply.text.includes('Rejected'));
 });
