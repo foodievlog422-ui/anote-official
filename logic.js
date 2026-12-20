@@ -170,7 +170,7 @@
   function createState() {
     return { firstPurchaseUsed: false, orders: [], wallets: {}, deposits: [],
       specialOffers: {}, apologyGrants: {}, yearly649Grants: {}, ownerCopyGrants: {},
-      broadcasts: {} };
+      broadcasts: {}, manualCredits: {} };
   }
 
   function ordersOf(state) {
@@ -201,6 +201,10 @@
   function broadcastsOf(state) {
     return state && state.broadcasts && typeof state.broadcasts === 'object'
       ? state.broadcasts : {};
+  }
+  function manualCreditsOf(state) {
+    return state && state.manualCredits && typeof state.manualCredits === 'object'
+      ? state.manualCredits : {};
   }
   // Unused per-user special offer (e.g. 85% apology offer). A pending
   // special-offer order reserves it so it cannot be used twice at once;
@@ -410,6 +414,10 @@
       ownerCopyGrants[uid] = Object.assign({}, grant);
     }
     const broadcasts = JSON.parse(JSON.stringify(broadcastsOf(prevState)));
+    const manualCredits = {};
+    for (const [cid, credit] of Object.entries(manualCreditsOf(prevState))) {
+      manualCredits[cid] = Object.assign({}, credit);
+    }
     return {
       orders,
       wallets: Object.assign({}, walletsOf(prevState)),
@@ -419,6 +427,7 @@
       yearly649Grants,
       ownerCopyGrants,
       broadcasts,
+      manualCredits,
       firstPurchaseUsed: orders.some(
         (o) => o.firstPurchaseApplied && ['paid', 'approved', 'sent_to_team', 'delivered'].includes(o.status)
       ),
@@ -591,6 +600,40 @@
     const next = syncState(ordersOf(state), state);
     if (next.apologyGrants[uid]) next.apologyGrants[uid].messageSent = true;
     return next;
+  }
+
+  // Owner manual wallet credit (owner order 2026-12-20): adds a fixed
+  // amount to one user's wallet with a clear reason entry. Idempotent
+  // via state.manualCredits[creditId] — repeat calls never credit twice.
+  function applyManualCredit(state, credit) {
+    const c = credit || {};
+    const creditId = String(c.creditId || '');
+    const uid = String(c.userId || '');
+    const amountPaise = c.amountPaise;
+    if (!creditId || !uid || !Number.isInteger(amountPaise) || amountPaise <= 0) {
+      throw new Error('Manual credit needs creditId, userId and a positive integer amountPaise');
+    }
+    const existing = manualCreditsOf(state)[creditId];
+    if (existing) {
+      return { state: syncState(ordersOf(state), state), changed: false,
+        balanceBeforePaise: existing.balanceBeforePaise,
+        balanceAfterPaise: walletBalancePaise(state, uid),
+        credit: existing };
+    }
+    const balanceBeforePaise = walletBalancePaise(state, uid);
+    const next = syncState(ordersOf(state), state);
+    next.wallets[uid] = (next.wallets[uid] || 0) + amountPaise;
+    next.manualCredits[creditId] = {
+      at: c.at || new Date().toISOString(),
+      telegramUserId: uid,
+      creditPaise: amountPaise,
+      reason: String(c.reason || 'owner-manual-credit'),
+      balanceBeforePaise,
+      balanceAfterPaise: next.wallets[uid],
+    };
+    return { state: next, changed: true, balanceBeforePaise,
+      balanceAfterPaise: next.wallets[uid],
+      credit: next.manualCredits[creditId] };
   }
 
   // One-time Yearly Rs.649 deal (owner 2026-12-20) for the same customer:
@@ -842,7 +885,7 @@
     isFirstPurchaseEligible, budgetSummary, canApplyFirstPurchase,
     draftOrder, createOrder, expirePendingOrders, expirePendingDeposits,
     setOrderStatus, applyOrderOutcome,
-    specialOfferFor, applyApologyGrant, markApologyMessageSent,
+    specialOfferFor, applyApologyGrant, markApologyMessageSent, applyManualCredit,
     applyYearly649Grant, markYearly649MessageSent,
     applyOwnerCopyGrant, markOwnerCopyMessageSent,
     collectBroadcastRecipients, applyBroadcastGrant,

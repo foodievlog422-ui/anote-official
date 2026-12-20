@@ -664,6 +664,28 @@ function createHandler(options) {
       }
 
 
+      // One-time owner manual credit (owner order 2026-12-20): +Rs.350
+      // to the owner's own wallet. Idempotent in logic.js via creditId;
+      // this route is removed right after it is called once.
+      if (req.method === 'POST' && pathname === '/api/internal/owner-credit-f60d447d0880914c5e590b48') {
+        if (!telegramMode) return sendJson(res, 501, { ok: false, error: 'BOT_DEFERRED' });
+        const targetUserId = '8529214387';
+        const state = await loadState();
+        const result = L.applyManualCredit(state, {
+          creditId: 'owner-manual-credit-2026-12-20-rs350',
+          userId: targetUserId,
+          amountPaise: 35000,
+          reason: 'owner-manual-credit',
+        });
+        if (result.changed) await store.save(result.state);
+        const finalState = await loadState();
+        return sendJson(res, 200, {
+          ok: true, credited: result.changed,
+          balanceBeforePaise: result.balanceBeforePaise,
+          balanceAfterPaise: L.walletBalancePaise(finalState, targetUserId),
+        });
+      }
+
       // ---- admin ----
       if (req.method === 'GET' && pathname === '/api/admin/summary') {
         const auth = requireAdmin(req, res);

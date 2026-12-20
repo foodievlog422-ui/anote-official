@@ -446,6 +446,21 @@ test('yearly Rs.649 consumed on paid, restored on reject', () => {
   assert.equal(L.draftOrder(state, 'premium-annual', null, 'u1').payablePaise, 64900);
 });
 
+test('owner manual credit adds once with reason entry', () => {
+  const state = L.createState();
+  state.wallets['8529214387'] = 10000;
+  const credit = { creditId: 'owner-manual-credit-2026-12-20-rs350',
+    userId: '8529214387', amountPaise: 35000, reason: 'owner-manual-credit' };
+  const r1 = L.applyManualCredit(state, credit);
+  assert.equal(r1.changed, true);
+  assert.equal(r1.balanceBeforePaise, 10000);
+  assert.equal(r1.balanceAfterPaise, 45000);
+  assert.equal(r1.state.manualCredits[credit.creditId].reason, 'owner-manual-credit');
+  const r2 = L.applyManualCredit(r1.state, credit);
+  assert.equal(r2.changed, false, 'repeat call never credits twice');
+  assert.equal(L.walletBalancePaise(r2.state, '8529214387'), 45000);
+});
+
 test('owner copy grant is messages-only and idempotent', () => {
   const g1 = L.applyOwnerCopyGrant(L.createState(), '8529214387');
   assert.equal(g1.changed, true);
