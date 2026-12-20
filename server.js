@@ -7,6 +7,9 @@
 //                           admin restricted to ADMIN_TELEGRAM_IDS,
 //                           webhook live). Token only ever from env.
 // Payment collection stays disabled while payment config is empty.
+// Store: Supabase (persistent) when SUPABASE_URL + service-role env are
+// set, else local JSON file. Production Vercel + payment ready + no
+// persistent store = fail closed (503 STORE_NOT_PERSISTENT).
 'use strict';
 
 const http = require('http');
@@ -15,7 +18,7 @@ const path = require('path');
 const crypto = require('crypto');
 const L = require('./logic.js');
 const { loadConfig } = require('./config.js');
-const { createJsonFileStore } = require('./store.js');
+const { createStoreFromConfig } = require('./store.js');
 const { verifyInitData, buildBotReply, telegramApi, setupBot } = require('./telegram.js');
 const { exnPayReady, createExnPayOrder, checkExnPayStatus, verifyExnPayWebhook } = require('./exnpay.js');
 
@@ -38,10 +41,25 @@ function logicConfig(cfg) {
 function createHandler(options) {
   const o = options || {};
   const cfg = o.config || loadConfig();
-  const store = o.store || createJsonFileStore(cfg.dataFile);
+  const store = o.store || createStoreFromConfig(cfg, { fetchImpl: o.storeFetchImpl || o.fetchImpl });
   const fetchImpl = o.fetchImpl; // injectable for tests; undefined = global fetch
   const telegramMode = Boolean(cfg.botToken);
   const lcfg = logicConfig(cfg);
+
+  // Fail closed in production Vercel: if payment collection is ON but the
+  // store is ephemeral (/tmp JSON / memory), orders and wallet balances
+  // would vanish on the next serverless recycle. Block every state/money
+  // route with a clear 503 until the Supabase store env is set (see
+  // sql/001_anote_state.sql). Static pages, health and catalog stay up so
+  // the problem is visible, not silent. Local/preview/demo are unaffected.
+  const storeKind = store.kind || 'unknown';
+  const storePersistent = store.persistent === true;
+  const productionVercel = Boolean(cfg.isVercel) &&
+    (!cfg.vercelEnv || cfg.vercelEnv === 'production');
+  function storeBlocked() {
+    return productionVercel && !storePersistent &&
+      L.paymentSetup(cfg.payment).ready;
+  }
 
   function sendJson(res, status, obj) {
     const body = JSON.stringify(obj);
@@ -76,12 +94,12 @@ function createHandler(options) {
     });
     const orders = state.orders.map((x) => (x.id === order.id ? { ...x, payment } : x));
     const next = { ...state, orders };
-    store.save(next);
+    await store.save(next);
     return { state: next, order: orders.find((x) => x.id === order.id), payment };
   }
 
   // Apply a final EXN Pay verdict to a pending order (idempotent).
-  function applyPaymentVerdict(state, order, txnStatus, utr) {
+  async function applyPaymentVerdict(state, order, txnStatus, utr) {
     if (order.status !== 'pending_payment') return { state, order, changed: false };
     const target = txnStatus === 'SUCCESS' ? 'paid' : txnStatus === 'FAILURE' ? 'failed' : null;
     if (!target) return { state, order, changed: false };
@@ -91,7 +109,7 @@ function createHandler(options) {
           payment: { ...(x.payment || {}), provider: 'exnpay', txnStatus, utr: utr || (x.payment && x.payment.utr) || '' } }
       : x));
     const next = { ...result.state, orders };
-    store.save(next);
+    await store.save(next);
     return { state: next, order: orders.find((x) => x.id === order.id), changed: true };
   }
 
@@ -120,10 +138,10 @@ function createHandler(options) {
     return auth;
   }
 
-  function loadState() {
-    const raw = store.load();
+  async function loadState() {
+    const raw = await store.load();
     const exp = L.expirePendingOrders(raw);
-    if (exp.changed) store.save(exp.state);
+    if (exp.changed) await store.save(exp.state);
     return exp.state;
   }
   function ownOrders(state, userId) {
@@ -169,16 +187,16 @@ function createHandler(options) {
     }, { fetchImpl, publicUrl: cfg.publicUrl || 'https://anote-official.vercel.app' });
     const deposits = state.deposits.map((d) => (d.id === deposit.id ? { ...d, payment } : d));
     const next = { ...state, deposits };
-    store.save(next);
+    await store.save(next);
     return { state: next, deposit: deposits.find((d) => d.id === deposit.id), payment };
   }
-  function applyDepositVerdict(state, deposit, txnStatus, utr) {
+  async function applyDepositVerdict(state, deposit, txnStatus, utr) {
     const result = L.applyDepositVerdict(state, deposit.id, txnStatus, utr);
-    if (result.changed) store.save(result.state);
+    if (result.changed) await await store.save(result.state);
     return result;
   }
 
-  async function handler(req, res) {
+  async function handleRequest(req, res) {
     const url = new URL(req.url, 'http://127.0.0.1');
     const pathname = url.pathname;
     try {
@@ -191,11 +209,50 @@ function createHandler(options) {
       }
 
       if (req.method === 'GET' && pathname === '/api/health') {
-        return sendJson(res, 200, {
-          ok: true,
+        const blocked = storeBlocked();
+        const health = {
+          ok: !blocked,
           mode: telegramMode ? 'telegram' : 'demo',
           paymentReady: L.paymentSetup(cfg.payment).ready,
           botName: cfg.botName,
+          storeKind,
+          persistent: storePersistent,
+        };
+        if (blocked) {
+          health.error = 'STORE_NOT_PERSISTENT';
+          health.message = 'Payments are temporarily unavailable. Please try again later.';
+        }
+        // ?deep=1 also proves the store is reachable (e.g. SQL table
+        // created + env key valid) without exposing any order/wallet data.
+        if (url.searchParams.get('deep') === '1') {
+          try {
+            await store.load();
+            health.storeOk = true;
+          } catch (e) {
+            health.ok = false;
+            health.storeOk = false;
+            health.error = health.error || 'STORE_UNAVAILABLE';
+            health.message = 'Store is not reachable. Please try again later.';
+            return sendJson(res, 503, health);
+          }
+        }
+        return sendJson(res, blocked ? 503 : 200, health);
+      }
+
+      // Fail-closed guard (see storeBlocked above): no orders, wallet,
+      // admin or webhooks on an ephemeral store while payment is ready
+      // in production. Webhooks get 503 so the sender retries later
+      // instead of the verdict being applied to state that then vanishes.
+      if (storeBlocked() &&
+          (pathname.startsWith('/api/') || pathname === '/tg/webhook') &&
+          pathname !== '/api/catalog' && pathname !== '/api/setup-bot') {
+        return sendJson(res, 503, {
+          ok: false,
+          error: 'STORE_NOT_PERSISTENT',
+          message: 'Payments are temporarily unavailable. Please try again later.',
+          paymentReady: true,
+          storeKind,
+          persistent: false,
         });
       }
 
@@ -224,7 +281,7 @@ function createHandler(options) {
       if (req.method === 'GET' && pathname === '/api/bootstrap') {
         const auth = authenticate(req, res);
         if (!auth) return;
-        const state = loadState();
+        const state = await loadState();
         const userId = String(auth.user.id);
         const monthly = L.findPlan('premium-monthly').plan;
         const offer = L.canApplyFirstPurchase(state, monthly, lcfg, userId);
@@ -259,7 +316,7 @@ function createHandler(options) {
       if (req.method === 'GET' && pathname === '/api/orders') {
         const auth = authenticate(req, res);
         if (!auth) return;
-        const state = loadState();
+        const state = await loadState();
         return sendJson(res, 200, { ok: true, orders: ownOrders(state, String(auth.user.id)).map(publicOrder) });
       }
 
@@ -273,7 +330,7 @@ function createHandler(options) {
         }
         const customerTelegram = String(body.customerTelegram || '').trim() ||
           (auth.user.username ? '@' + auth.user.username : '');
-        const state = loadState();
+        const state = await loadState();
         let made;
         try {
           made = L.createOrder(state, String(body.planId || ''), {
@@ -289,7 +346,7 @@ function createHandler(options) {
         if (String(body.paymentMethod || '') === 'wallet') {
           try {
             const paid = L.payOrderWithWallet(made.state, made.order.id, String(auth.user.id));
-            store.save(paid.state);
+            await store.save(paid.state);
             return sendJson(res, 201, {
               ok: true,
               order: publicOrder(paid.order),
@@ -306,7 +363,7 @@ function createHandler(options) {
             });
           }
         }
-        store.save(made.state);
+        await store.save(made.state);
         const setup = L.paymentSetup(cfg.payment);
         if (!setup.ready) {
           return sendJson(res, 201, { ok: true, order: made.order, payment: setup });
@@ -337,7 +394,7 @@ function createHandler(options) {
         if (!exnPayReady(cfg.payment)) {
           return sendJson(res, 501, { ok: false, error: 'PAYMENT_NOT_READY', message: 'Payment setup is pending. Please do not send payment yet.' });
         }
-        const state = loadState();
+        const state = await loadState();
         const order = state.orders.find((x) => x.id === payMatch[1]);
         if (!order || String(order.telegramUserId) !== String(auth.user.id)) {
           return sendJson(res, 404, { ok: false, error: 'ORDER_NOT_FOUND' });
@@ -365,14 +422,14 @@ function createHandler(options) {
         if (!exnPayReady(cfg.payment)) {
           return sendJson(res, 501, { ok: false, error: 'PAYMENT_NOT_READY', message: 'Payment setup is pending.' });
         }
-        const state = loadState();
+        const state = await loadState();
         const order = state.orders.find((x) => x.id === payStatusMatch[1]);
         if (!order || String(order.telegramUserId) !== String(auth.user.id)) {
           return sendJson(res, 404, { ok: false, error: 'ORDER_NOT_FOUND' });
         }
         try {
           const verdict = await checkExnPayStatus(cfg.payment, order.id, fetchImpl);
-          const applied = applyPaymentVerdict(state, order, verdict.txnStatus, verdict.utr);
+          const applied = await applyPaymentVerdict(state, order, verdict.txnStatus, verdict.utr);
           return sendJson(res, 200, { ok: true, order: applied.order, txnStatus: verdict.txnStatus });
         } catch (e) {
           return sendJson(res, 502, { ok: false, error: 'STATUS_CHECK_FAILED', message: 'Could not check payment status right now. Please try again in a minute.' });
@@ -385,14 +442,14 @@ function createHandler(options) {
       if (req.method === 'POST' && payWalletMatch) {
         const auth = authenticate(req, res);
         if (!auth) return;
-        const state = loadState();
+        const state = await loadState();
         const order = state.orders.find((x) => x.id === payWalletMatch[1]);
         if (!order || String(order.telegramUserId) !== String(auth.user.id)) {
           return sendJson(res, 404, { ok: false, error: 'ORDER_NOT_FOUND' });
         }
         try {
           const paid = L.payOrderWithWallet(state, order.id, String(auth.user.id));
-          store.save(paid.state);
+          await store.save(paid.state);
           return sendJson(res, 200, {
             ok: true, order: publicOrder(paid.order),
             wallet: walletInfo(paid.state, String(auth.user.id)),
@@ -409,7 +466,7 @@ function createHandler(options) {
       if (req.method === 'GET' && pathname === '/api/wallet') {
         const auth = authenticate(req, res);
         if (!auth) return;
-        return sendJson(res, 200, { ok: true, wallet: walletInfo(loadState(), String(auth.user.id)) });
+        return sendJson(res, 200, { ok: true, wallet: walletInfo(await loadState(), String(auth.user.id)) });
       }
 
       if (req.method === 'POST' && pathname === '/api/wallet/deposit') {
@@ -426,11 +483,11 @@ function createHandler(options) {
         if (!exnPayReady(cfg.payment)) {
           return sendJson(res, 501, { ok: false, error: 'PAYMENT_NOT_READY', message: 'Payment setup is pending. Please do not send payment yet.' });
         }
-        const state = loadState();
+        const state = await loadState();
         const made = L.createDeposit(state, String(auth.user.id), amountPaise, {
           id: 'WALLET-' + crypto.randomBytes(4).toString('hex').toUpperCase(),
         });
-        store.save(made.state);
+        await store.save(made.state);
         try {
           const attached = await attachDepositPayment(made.state, made.deposit);
           return sendJson(res, 201, {
@@ -455,7 +512,7 @@ function createHandler(options) {
         if (!exnPayReady(cfg.payment)) {
           return sendJson(res, 501, { ok: false, error: 'PAYMENT_NOT_READY', message: 'Payment setup is pending.' });
         }
-        const state = loadState();
+        const state = await loadState();
         const deposit = (state.deposits || []).find((d) => d.id === depositPayMatch[1]);
         if (!deposit || String(deposit.telegramUserId) !== String(auth.user.id)) {
           return sendJson(res, 404, { ok: false, error: 'DEPOSIT_NOT_FOUND' });
@@ -482,14 +539,14 @@ function createHandler(options) {
         if (!exnPayReady(cfg.payment)) {
           return sendJson(res, 501, { ok: false, error: 'PAYMENT_NOT_READY', message: 'Payment setup is pending.' });
         }
-        const state = loadState();
+        const state = await loadState();
         const deposit = (state.deposits || []).find((d) => d.id === depositStatusMatch[1]);
         if (!deposit || String(deposit.telegramUserId) !== String(auth.user.id)) {
           return sendJson(res, 404, { ok: false, error: 'DEPOSIT_NOT_FOUND' });
         }
         try {
           const verdict = await checkExnPayStatus(cfg.payment, deposit.id, fetchImpl);
-          const applied = applyDepositVerdict(state, deposit, verdict.txnStatus, verdict.utr);
+          const applied = await applyDepositVerdict(state, deposit, verdict.txnStatus, verdict.utr);
           return sendJson(res, 200, {
             ok: true, deposit: applied.deposit, txnStatus: verdict.txnStatus,
             wallet: walletInfo(applied.state, String(auth.user.id)),
@@ -510,20 +567,20 @@ function createHandler(options) {
         const form = new URLSearchParams(raw);
         const orderId = form.get('order_id') || '';
         const status = String(form.get('status') || '').toUpperCase();
-        const state = loadState();
+        const state = await loadState();
         const order = state.orders.find((x) => x.id === orderId);
         if (order && (status === 'SUCCESS' || status === 'FAILURE')) {
           // Amount guard: webhook amount is the base order amount in rupees.
           const amount = Number(form.get('amount'));
           const amountOk = !Number.isFinite(amount) || Math.abs(amount - order.payablePaise / 100) < 0.005;
-          if (amountOk) applyPaymentVerdict(state, order, status, form.get('utr') || '');
+          if (amountOk) await applyPaymentVerdict(state, order, status, form.get('utr') || '');
         } else if (status === 'SUCCESS' || status === 'FAILURE') {
           // Wallet deposit webhook (order_id = WALLET-...): credit once.
           const deposit = (state.deposits || []).find((d) => d.id === orderId);
           if (deposit) {
             const amount = Number(form.get('amount'));
             const amountOk = !Number.isFinite(amount) || Math.abs(amount - deposit.amountPaise / 100) < 0.005;
-            if (amountOk) applyDepositVerdict(state, deposit, status, form.get('utr') || '');
+            if (amountOk) await applyDepositVerdict(state, deposit, status, form.get('utr') || '');
           }
         }
         res.writeHead(200, { 'content-type': 'text/plain' });
@@ -534,14 +591,14 @@ function createHandler(options) {
       if (req.method === 'POST' && cancelMatch) {
         const auth = authenticate(req, res);
         if (!auth) return;
-        const state = loadState();
+        const state = await loadState();
         const order = state.orders.find((x) => x.id === cancelMatch[1]);
         if (!order || String(order.telegramUserId) !== String(auth.user.id)) {
           return sendJson(res, 404, { ok: false, error: 'ORDER_NOT_FOUND' });
         }
         try {
           const result = L.setOrderStatus(state, order.id, 'cancelled');
-          store.save(result.state);
+          await store.save(result.state);
           return sendJson(res, 200, { ok: true, order: result.order });
         } catch (e) {
           return sendJson(res, 409, { ok: false, error: 'BAD_TRANSITION', message: e.message });
@@ -552,12 +609,14 @@ function createHandler(options) {
       if (req.method === 'GET' && pathname === '/api/admin/summary') {
         const auth = requireAdmin(req, res);
         if (!auth) return;
-        const state = loadState();
+        const state = await loadState();
         return sendJson(res, 200, {
           ok: true,
           budget: L.budgetSummary(state, lcfg),
           orderCount: state.orders.length,
           paymentReady: L.paymentSetup(cfg.payment).ready,
+          storeKind,
+          persistent: storePersistent,
           teamDestinationSet: Boolean(cfg.teamDestination),
           mode: telegramMode ? 'telegram' : 'demo',
         });
@@ -566,14 +625,14 @@ function createHandler(options) {
       if (req.method === 'GET' && pathname === '/api/admin/orders') {
         const auth = requireAdmin(req, res);
         if (!auth) return;
-        return sendJson(res, 200, { ok: true, orders: loadState().orders.filter(o=>o.status!=='pending_payment').map(o=>publicOrder(o,true)) });
+        return sendJson(res, 200, { ok: true, orders: (await loadState()).orders.filter(o=>o.status!=='pending_payment').map(o=>publicOrder(o,true)) });
       }
 
       const forwardMatch = pathname.match(/^\/api\/admin\/orders\/([^/]+)\/forward$/);
       if (req.method === 'GET' && forwardMatch) {
         const auth = requireAdmin(req, res);
         if (!auth) return;
-        const order = loadState().orders.find((x) => x.id === forwardMatch[1]);
+        const order = (await loadState()).orders.find((x) => x.id === forwardMatch[1]);
         if (!order) return sendJson(res, 404, { ok: false, error: 'ORDER_NOT_FOUND' });
         return sendJson(res, 200, { ok: true, text: L.formatOrderForTeam(order) });
       }
@@ -585,13 +644,13 @@ function createHandler(options) {
       if (req.method === 'POST' && decisionMatch) {
         const auth = requireAdmin(req, res);
         if (!auth) return;
-        const state = loadState();
+        const state = await loadState();
         const existing = state.orders.find((x) => x.id === decisionMatch[1]);
         if (!existing) return sendJson(res, 404, { ok: false, error: 'ORDER_NOT_FOUND' });
         const target = decisionMatch[2] === 'approve' ? 'approved' : 'rejected';
         try {
           const result = L.setOrderStatus(state, existing.id, target);
-          store.save(result.state);
+          await store.save(result.state);
           return sendJson(res, 200, {
             ok: true,
             order: publicOrder(result.order),
@@ -610,7 +669,7 @@ function createHandler(options) {
         const auth = requireAdmin(req, res);
         if (!auth) return;
         const body = await readBody(req);
-        const state = loadState();
+        const state = await loadState();
         const wanted = String(body.status || '');
         if (!['delivered','refunded','cancelled','failed'].includes(wanted)) {
           return sendJson(res,409,{ok:false,error:'BAD_TRANSITION',message:'Orders become Paid only after confirmed payment. Admin cannot mark an unpaid order as paid, approved or delivered.'});
@@ -619,7 +678,7 @@ function createHandler(options) {
           const result = L.setOrderStatus(state, statusMatch[1], wanted, {
             deliveryNote: String(body.deliveryNote || ''),
           });
-          store.save(result.state);
+          await store.save(result.state);
           return sendJson(res, 200, {
             ok: true,
             order: publicOrder(result.order),
@@ -647,7 +706,7 @@ function createHandler(options) {
           return sendJson(res, 403, { ok: false, error: 'BAD_WEBHOOK_SECRET' });
         }
         const update = await readBody(req);
-        const state = loadState();
+        const state = await loadState();
         const reply = buildBotReply(update, {
           botName: cfg.botName,
           publicUrl: cfg.publicUrl,
@@ -662,8 +721,30 @@ function createHandler(options) {
 
       return sendJson(res, 404, { ok: false, error: 'NOT_FOUND' });
     } catch (e) {
+      // Store conflict = another instance saved first; nothing was
+      // overwritten. 409 tells the client/webhook sender to retry.
+      if (e && e.code === 'STORE_CONFLICT') {
+        return sendJson(res, 409, { ok: false, error: 'STORE_CONFLICT', message: e.message });
+      }
       return sendJson(res, 500, { ok: false, error: 'SERVER_ERROR', message: e.message });
     }
+  }
+
+  // Serialize API/webhook requests within this instance: state is one
+  // load -> mutate -> save unit, so interleaving two requests here could
+  // lose a wallet/order update. Cross-instance races are caught by the
+  // Supabase store's version compare-and-swap (STORE_CONFLICT above).
+  // Static Mini App files bypass the queue.
+  let queue = Promise.resolve();
+  function handler(req, res) {
+    let pathname = '';
+    try { pathname = new URL(req.url, 'http://127.0.0.1').pathname; } catch (e) { /* fall through */ }
+    if (!pathname.startsWith('/api/') && pathname !== '/tg/webhook') {
+      return handleRequest(req, res);
+    }
+    const run = queue.then(() => handleRequest(req, res));
+    queue = run.catch(() => {});
+    return run;
   }
 
   return handler;
@@ -686,14 +767,16 @@ if (require.main === module) {
 // Vercel Node preset builds server.js directly as the root function and
 // requires a DEFAULT export (function or server) — without it GET / dies
 // with FUNCTION_INVOCATION_FAILED. Default handler mirrors api/index.js:
-// ephemeral /tmp store, demo admin OFF unless env enables it.
+// Supabase store when env is set, else ephemeral /tmp JSON (fail-closed
+// guard blocks money routes in production while payment is ready),
+// demo admin OFF unless env enables it.
 const defaultCfg = loadConfig();
 if (process.env.VERCEL && !process.env.DATA_FILE) defaultCfg.dataFile = '/tmp/anote-orders.json';
 if (process.env.VERCEL && !process.env.DEMO_ADMIN) defaultCfg.demoAdmin = false;
 if (!defaultCfg.botUsername) defaultCfg.botUsername = 'anoteofficialbot';
 const defaultHandler = createHandler({
   config: defaultCfg,
-  store: createJsonFileStore(defaultCfg.dataFile),
+  store: createStoreFromConfig(defaultCfg),
 });
 
 module.exports = defaultHandler;

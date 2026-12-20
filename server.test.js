@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { createServer } = require('./server.js');
 const { loadConfig } = require('./config.js');
-const { createMemoryStore } = require('./store.js');
+const { createMemoryStore, createSupabaseStore } = require('./store.js');
 const { verifyInitData, signInitDataForTest, setupBot, buildBotReply } = require('./telegram.js');
 
 async function withServer(overrides, fn) {
@@ -659,5 +659,163 @@ test('Amazon/Flipkart voucher checkout Rs.300; code visible only after delivered
     });
     assert.equal(first.json.order.payablePaise, 30000);
     assert.equal(first.json.order.discountPaise, 70000);
+  });
+});
+
+// ---- Persistent store: health fields, fail-closed, Supabase recycle ----
+// Fake PostgREST (same semantics as store.test.js) — no real network.
+function fakePostgrest() {
+  let row = null;
+  const respond = (status, body) => ({
+    ok: status >= 200 && status < 300, status,
+    text: async () => (body == null ? '' : JSON.stringify(body)),
+  });
+  const fetchImpl = async (url, opts) => {
+    const u = new URL(url);
+    if (opts.method === 'GET') return respond(200, row ? [row] : []);
+    if (opts.method === 'POST') {
+      if (row) return respond(409, { code: '23505', message: 'duplicate key' });
+      row = JSON.parse(opts.body);
+      return respond(201, [row]);
+    }
+    if (opts.method === 'PATCH') {
+      const want = Number((u.searchParams.get('version') || '').replace('eq.', ''));
+      if (!row || row.version !== want) return respond(200, []);
+      row = { ...row, ...JSON.parse(opts.body) };
+      return respond(200, [row]);
+    }
+    return respond(405, { message: 'method not allowed' });
+  };
+  return { fetchImpl, row: () => row };
+}
+const supabaseStoreFor = (fake) => createSupabaseStore({
+  url: 'https://proj.example.supabase.co',
+  serviceRoleKey: 'service-role-test-key',
+  fetchImpl: fake.fetchImpl,
+});
+
+test('health reports storeKind + persistent (memory = not persistent)', async () => {
+  await withServer(null, async (base) => {
+    const health = await api(base, 'GET', '/api/health');
+    assert.equal(health.status, 200);
+    assert.equal(health.json.storeKind, 'memory');
+    assert.equal(health.json.persistent, false);
+    const deep = await api(base, 'GET', '/api/health?deep=1');
+    assert.equal(deep.json.storeOk, true);
+    const summary = await api(base, 'GET', '/api/admin/summary');
+    assert.equal(summary.json.storeKind, 'memory');
+    assert.equal(summary.json.persistent, false);
+  });
+});
+
+test('fail closed: production Vercel + payment ready + ephemeral store = 503', async () => {
+  const cfg = exnPayConfig();
+  cfg.isVercel = true; cfg.vercelEnv = 'production';
+  await withServer({ config: cfg }, async (base) => { // memory store
+    const health = await api(base, 'GET', '/api/health');
+    assert.equal(health.status, 503);
+    assert.equal(health.json.ok, false);
+    assert.equal(health.json.error, 'STORE_NOT_PERSISTENT');
+    assert.equal(health.json.paymentReady, true);
+    assert.equal(health.json.persistent, false);
+    for (const [method, p, body] of [
+      ['GET', '/api/bootstrap', null],
+      ['GET', '/api/orders', null],
+      ['GET', '/api/wallet', null],
+      ['POST', '/api/orders', { planId: 'premium-monthly', deliveryTarget: '@b' }],
+      ['POST', '/api/wallet/deposit', { amountPaise: 14900 }],
+      ['POST', '/api/exnpay/webhook', {}],
+      ['POST', '/tg/webhook', { message: { chat: { id: 1 }, text: '/start' } }],
+    ]) {
+      const r = await api(base, method, p, body);
+      assert.equal(r.status, 503, method + ' ' + p);
+      assert.equal(r.json.error, 'STORE_NOT_PERSISTENT', method + ' ' + p);
+    }
+    // Static Mini App + catalog stay up so the problem is visible.
+    assert.equal((await fetch(base + '/')).status, 200);
+    assert.equal((await api(base, 'GET', '/api/catalog')).status, 200);
+  });
+  // Preview deploy and payment-off production are NOT blocked.
+  const preview = exnPayConfig();
+  preview.isVercel = true; preview.vercelEnv = 'preview';
+  await withServer({ config: preview, fetchImpl: walletFakeFetch([], { value: 'PENDING' }) }, async (base) => {
+    assert.equal((await api(base, 'GET', '/api/health')).status, 200);
+    assert.equal((await api(base, 'GET', '/api/bootstrap')).status, 200);
+  });
+  const noPay = loadConfig({});
+  noPay.isVercel = true; noPay.vercelEnv = 'production';
+  await withServer({ config: noPay }, async (base) => {
+    const health = await api(base, 'GET', '/api/health');
+    assert.equal(health.status, 200);
+    assert.equal(health.json.paymentReady, false);
+    assert.equal(health.json.persistent, false);
+    assert.equal((await api(base, 'GET', '/api/bootstrap')).status, 200);
+  });
+});
+
+test('supabase store in production: deposit survives a simulated recycle', async () => {
+  const fake = fakePostgrest();
+  const verdict = { value: 'PENDING' };
+  const cfg = exnPayConfig();
+  cfg.isVercel = true; cfg.vercelEnv = 'production';
+  await withServer({
+    config: cfg, store: supabaseStoreFor(fake),
+    fetchImpl: walletFakeFetch([], verdict),
+  }, async (base) => {
+    const health = await api(base, 'GET', '/api/health?deep=1');
+    assert.equal(health.status, 200);
+    assert.equal(health.json.storeKind, 'supabase');
+    assert.equal(health.json.persistent, true);
+    assert.equal(health.json.storeOk, true);
+    const dep = await api(base, 'POST', '/api/wallet/deposit', { amountRupees: 149 });
+    assert.equal(dep.status, 201);
+    const res = await signedWebhook(base, {
+      order_id: dep.json.deposit.id, status: 'SUCCESS',
+      amount: '149.00', utr: 'UTRS', customer_mobile: '',
+    });
+    assert.equal(res.status, 200);
+    assert.equal((await api(base, 'GET', '/api/wallet')).json.wallet.balancePaise, 14900);
+  });
+  // New server + new store instance over the same DB = Vercel recycle.
+  // Balance and deposit history must still be there.
+  await withServer({
+    config: cfg, store: supabaseStoreFor(fake),
+    fetchImpl: walletFakeFetch([], verdict),
+  }, async (base) => {
+    const wallet = (await api(base, 'GET', '/api/wallet')).json.wallet;
+    assert.equal(wallet.balancePaise, 14900);
+    assert.equal(wallet.deposits.length, 1);
+    assert.equal(wallet.deposits[0].status, 'credited');
+    // Concurrent checkouts in one instance serialize: both orders land.
+    const [o1, o2] = await Promise.all([
+      api(base, 'POST', '/api/orders', { planId: 'premium-monthly', deliveryTarget: '@a' }),
+      api(base, 'POST', '/api/orders', { planId: 'premium-monthly', deliveryTarget: '@b' }),
+    ]);
+    assert.equal(o1.status, 201);
+    assert.equal(o2.status, 201);
+    assert.notEqual(o1.json.order.id, o2.json.order.id);
+    assert.equal((await api(base, 'GET', '/api/orders')).json.orders.length, 2);
+  });
+  assert.ok(fake.row().version > 1);
+});
+
+test('deep health: unreachable store = 503 storeOk false, plain health still reports kind', async () => {
+  const broken = createSupabaseStore({
+    url: 'https://proj.example.supabase.co', serviceRoleKey: 'k',
+    fetchImpl: async () => ({
+      ok: false, status: 404,
+      text: async () => JSON.stringify({ code: 'PGRST205', message: 'table not found' }),
+    }),
+  });
+  await withServer({ store: broken }, async (base) => {
+    const plain = await api(base, 'GET', '/api/health');
+    assert.equal(plain.status, 200);
+    assert.equal(plain.json.storeKind, 'supabase');
+    assert.equal(plain.json.persistent, true);
+    const deep = await api(base, 'GET', '/api/health?deep=1');
+    assert.equal(deep.status, 503);
+    assert.equal(deep.json.storeOk, false);
+    assert.equal(deep.json.error, 'STORE_UNAVAILABLE');
+    assert.ok(!JSON.stringify(deep.json).includes('table not found'));
   });
 });

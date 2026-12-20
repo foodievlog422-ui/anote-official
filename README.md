@@ -15,8 +15,11 @@ push to main). Bot @anoteofficialbot connected (webhook + commands +
 Store menu button). English-only premium multi-colour Mini App with
 opening animation. **Money collection still OFF** — EXN Pay integration
 is built and tested, it turns on only when the merchant API key env is
-set (see Payment). JSON store on Vercel is ephemeral (/tmp) — a real DB
-is still needed before real order volume.
+set (see Payment). Persistent store is implemented locally
+(Supabase, see Storage) but NOT yet switched on live: until the SQL is run
+and the Supabase env vars are set in Vercel, production fails closed
+(503 `STORE_NOT_PERSISTENT`) while payment is ready, instead of keeping
+orders/wallets in ephemeral /tmp JSON.
 ## Run locally
 
 ```bash
@@ -77,13 +80,22 @@ the owner pastes it himself. It must never be sent in chat or committed.
   `setupBot()` (getMe + setWebhook + setMyCommands + menu button) run only
   via `scripts/setup-bot.js` after env is set. It refuses to run without
   `BOT_TOKEN` + `PUBLIC_URL` and prints the owner steps instead.
-- **Storage** (`store.js`) — JSON file store (`data/orders.json`, atomic
-  writes) holding `{ orders, wallets, deposits }` behind a small
-  `load()/save()` interface so Supabase can replace it later.
-  **Production needs a real DB**: Render free has no persistent disk and
-  Vercel's filesystem is ephemeral (`api/index.js` is only a serverless
-  entry point; its `/tmp` store will not persist) — wallet balances and
-  deposits are in that same ephemeral store until the DB lands.
+- **Storage** (`store.js`, async `load()/save()` interface) — Supabase/
+  Postgres in production: the whole `{ orders, wallets, deposits }` state
+  is one JSONB row (`public.anote_state`, `id='main'`, setup SQL in
+  `sql/001_anote_state.sql`) read/written with plain `fetch` to the
+  PostgREST REST API, zero new dependencies. Saves are compare-and-swap
+  on a `version` column, so two serverless instances can never silently
+  overwrite each other's wallet/order updates (the loser gets
+  `STORE_CONFLICT` and retries); API requests also serialize within one
+  instance. Without Supabase env it falls back to the local JSON file
+  (`data/orders.json`, atomic writes) for dev/demo — that file is
+  ephemeral on Vercel/Render free, so **production Vercel + payment
+  ready + no Supabase env = fail closed**: every state/money route
+  returns 503 `STORE_NOT_PERSISTENT` (static page, `/api/health` and
+  `/api/catalog` stay up). `/api/health` reports `storeKind` +
+  `persistent`; `/api/health?deep=1` also proves the store is reachable
+  (`storeOk`) without exposing any data.
 - **Config** (`config.js`, env-driven) — `BOT_NAME` (default
   `ANOTE OFFICIAL`), `BOT_USERNAME`, `BOT_TOKEN`, `TG_WEBHOOK_SECRET`,
   `PUBLIC_URL`, `ADMIN_TELEGRAM_IDS`, `NORMAL_DISCOUNT_PERCENT` (default 0,
@@ -95,7 +107,12 @@ the owner pastes it himself. It must never be sent in chat or committed.
   — that is the naming the NexaBattle tournament app uses for the same
   EXN Pay gateway), `PAYMENT_INSTRUCTIONS`,
   `TEAM_DESTINATION` (empty = copy-paste forward text only), `DATA_FILE`,
-  `PORT`.
+  `PORT`, and the persistent store: `ANOTE_SUPABASE_URL` +
+  `ANOTE_SUPABASE_SERVICE_ROLE_KEY` (plain `SUPABASE_URL` +
+  `SUPABASE_SERVICE_ROLE_KEY` also accepted; both must be set, one alone
+  counts as not configured) and optional `ANOTE_SUPABASE_TABLE`
+  (default `anote_state`, must match the SQL file). The service-role key
+  is server-side only — set it in the Vercel env, never in chat or git.
 
 ## Payment — EXN Pay (NexaBattle payment API)
 
@@ -149,7 +166,8 @@ step: test a real small order end-to-end and confirm delivery.
 
 ## Tests
 
-44 tests pass (`npm test`): logic tests (prices, 70% maths, budget,
+60 tests pass (`npm test`): store tests (fake PostgREST: insert/CAS
+conflict/insert race/env selection, no real network) plus logic tests (prices, 70% maths, budget,
 lifecycle, forward text, payment gating + key non-exposure, wallet
 deposit minimum/credit-once/wallet-pay/reject-refund) plus server
 tests (bootstrap/prices, order lifecycle, initData auth, Telegram
@@ -161,7 +179,16 @@ No test calls the real Telegram or EXN Pay APIs.
 ## Pending before real launch
 
 1. EXN Pay merchant/key env setup by Muse (above) + owner test order.
-2. Real DB replacing the ephemeral JSON store.
+2. Switch on the persistent store live: run `sql/001_anote_state.sql`
+   once in the Supabase SQL Editor (idempotent; RLS on, no policies,
+   `grant all ... to service_role`), set `ANOTE_SUPABASE_URL` +
+   `ANOTE_SUPABASE_SERVICE_ROLE_KEY` in the Vercel project env
+   (Production), redeploy, then verify `/api/health?deep=1` shows
+   `storeKind:"supabase"`, `persistent:true`, `storeOk:true`,
+   `paymentReady:true` — and re-check after a wallet deposit that the
+   balance survives. Until then production fails closed (above), so do
+   this before announcing/public launch. Note: any orders/wallets in the
+   old ephemeral /tmp store are NOT migrated (they were never durable).
 3. Price lists for Free Fire Diamonds, BGMI UC, Amazon Pay / Flipkart.
 4. Normal (non-first-purchase) discount %.
 5. Supplier/fulfilment source per product + team destination for orders.

@@ -1,1 +1,12 @@
-{"description":"ANOTE OFFICIAL Telegram Mini App store (local only, payment disabled)","name":"giftstore-tg-bot","private":true,"scripts":{"serve":"node server.js","setup-bot":"node scripts/setup-bot.js","start":"node server.js","test":"node --test logic.test.js server.test.js"},"version":"0.2.0"}
+{
+  "description": "ANOTE OFFICIAL Telegram Mini App store (local only, payment disabled)",
+  "name": "giftstore-tg-bot",
+  "private": true,
+  "scripts": {
+    "serve": "node server.js",
+    "setup-bot": "node scripts/setup-bot.js",
+    "start": "node server.js",
+    "test": "node --test logic.test.js server.test.js store.test.js"
+  },
+  "version": "0.2.0"
+}

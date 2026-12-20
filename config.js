@@ -44,9 +44,27 @@ function loadConfig(env) {
     },
     // Where forwarded orders go (e.g. team group link/handle). Pending owner.
     teamDestination: (e.TEAM_DESTINATION || '').trim(),
-    // Local JSON store. Production needs a real DB (see README):
-    // Render free / Vercel filesystems are not persistent.
+    // Local JSON store fallback. Render free / Vercel filesystems are not
+    // persistent, so production must use the Supabase store below.
     dataFile: e.DATA_FILE || path.join(__dirname, 'data', 'orders.json'),
+    // Persistent store (Supabase/Postgres REST, see store.js +
+    // sql/001_anote_state.sql). ANOTE_-prefixed names win so this app can
+    // share a Vercel project env with other apps; plain SUPABASE_* works
+    // too. The service_role key is server-side only — owner pastes it
+    // into the deployment env himself, never in chat or git. Both URL and
+    // key must be set; one alone counts as not configured.
+    store: {
+      supabaseUrl: (e.ANOTE_SUPABASE_URL || e.SUPABASE_URL || '').trim().replace(/\/+$/, ''),
+      supabaseServiceRoleKey: (e.ANOTE_SUPABASE_SERVICE_ROLE_KEY ||
+        e.SUPABASE_SERVICE_ROLE_KEY || '').trim(),
+      // Table name must match sql/001_anote_state.sql (default anote_state).
+      table: (e.ANOTE_SUPABASE_TABLE || 'anote_state').trim() || 'anote_state',
+    },
+    // Vercel sets VERCEL=1 and VERCEL_ENV=production|preview|development.
+    // server.js fails closed on production Vercel when payment is ready
+    // but no persistent store is configured.
+    isVercel: Boolean(e.VERCEL),
+    vercelEnv: (e.VERCEL_ENV || '').trim(),
   };
 }
 
