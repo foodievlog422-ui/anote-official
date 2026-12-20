@@ -264,10 +264,12 @@ test('static Mini App: ANOTE OFFICIAL, rich multi-colour redesign, no badge/coll
   }
   assert.ok(!/neon|royal/i.test(css), 'no neon/royal theme');
   assert.ok(css.includes('70%') && css.includes('Price coming soon'));
-  // Direct pay per order, NO wallet top-up gate; approve/reject flow copy.
+  // Direct pay per order stays; wallet deposit optional, minimum Rs.149.
   assert.ok(css.includes('No wallet top-up is needed to buy'));
-  assert.ok(css.includes('Pay directly for your order'));
-  assert.ok(!/Adding money to the wallet|add money.*wallet|top up.*wallet/i.test(css), 'no wallet-first copy');
+  assert.ok(css.includes('Pay directly'));
+  assert.ok(css.includes('Minimum wallet deposit is ₹149'));
+  assert.ok(css.includes('Add money') && css.includes('Pay with wallet'));
+  assert.ok(css.includes('data-deposit-preset')); // 149/299/499 chips
   assert.ok(css.includes('data-decision="approve"') || css.includes("data-decision"));
   assert.ok(css.includes('Refund pending') && css.includes('no refund API'));
   // English-only UI + OFFICIAL STORE branding + splash + artwork.
@@ -445,4 +447,155 @@ test('bot /orders shows approved/rejected wording in English', () => {
       ] });
   assert.ok(reply.text.includes('Approved — delivery within 7 days'));
   assert.ok(reply.text.includes('Rejected'));
+});
+
+// ---- Wallet deposit (min Rs.149) + wallet payment ----
+function walletFakeFetch(calls, verdictRef) {
+  return exnPayFakeFetch(calls, (url, fields) => {
+    if (url.endsWith('/api/create-order')) {
+      return { status: true, result: {
+        orderId: 'EP-' + fields.order_id,
+        payment_url: 'https://exn-pay.example.invalid/pay/' + fields.order_id,
+        charged_amount: Number(fields.amount) + 0.07,
+      } };
+    }
+    return { status: 'COMPLETED', result: {
+      txnStatus: verdictRef.value, amount: '149.00', utr: 'UTRW',
+    } };
+  });
+}
+function signedWebhook(base, fields) {
+  const raw = new URLSearchParams(fields).toString();
+  const ts = String(Math.floor(Date.now() / 1000));
+  const sig = 'sha256=' + crypto.createHmac('sha256', 'whsec_test').update(ts + '.' + raw).digest('hex');
+  return fetch(base + '/api/exnpay/webhook', {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded',
+      'x-exnpay-timestamp': ts, 'x-exnpay-signature': sig },
+    body: raw,
+  });
+}
+
+test('wallet deposit API: below Rs.149 rejected, Rs.149 creates EXN Pay page', async () => {
+  const calls = [];
+  const verdict = { value: 'PENDING' };
+  await withServer({ config: exnPayConfig(), fetchImpl: walletFakeFetch(calls, verdict) }, async (base) => {
+    const low = await api(base, 'POST', '/api/wallet/deposit', { amountPaise: 14899 });
+    assert.equal(low.status, 400);
+    assert.equal(low.json.message, 'Minimum wallet deposit is ₹149');
+    const lowRupees = await api(base, 'POST', '/api/wallet/deposit', { amountRupees: 100 });
+    assert.equal(lowRupees.status, 400);
+    const ok = await api(base, 'POST', '/api/wallet/deposit', { amountPaise: 14900 });
+    assert.equal(ok.status, 201);
+    assert.ok(ok.json.deposit.id.startsWith('WALLET-'));
+    assert.equal(ok.json.deposit.status, 'pending');
+    assert.ok(ok.json.paymentUrl.includes(ok.json.deposit.id));
+    assert.equal(ok.json.chargedAmount, 149.07);
+    assert.equal(calls[0].fields.amount, '149.00');
+    assert.equal(calls[0].fields.order_id, ok.json.deposit.id);
+    const boot = await api(base, 'GET', '/api/bootstrap');
+    assert.equal(boot.json.wallet.balancePaise, 0, 'no credit before payment');
+    assert.equal(boot.json.wallet.minDepositPaise, 14900);
+    assert.equal(boot.json.wallet.deposits.length, 1);
+  });
+});
+
+test('wallet deposit webhook + poll: credit exactly once, FAILURE no credit', async () => {
+  const verdict = { value: 'PENDING' };
+  await withServer({ config: exnPayConfig(), fetchImpl: walletFakeFetch([], verdict) }, async (base) => {
+    const dep = await api(base, 'POST', '/api/wallet/deposit', { amountRupees: 149 });
+    const depId = dep.json.deposit.id;
+    for (let i = 0; i < 2; i++) { // webhook redelivery must not double-credit
+      const res = await signedWebhook(base, {
+        order_id: depId, status: 'SUCCESS', amount: '149.00', utr: 'UTRW1', customer_mobile: '',
+      });
+      assert.equal(res.status, 200);
+    }
+    let wallet = (await api(base, 'GET', '/api/wallet')).json.wallet;
+    assert.equal(wallet.balancePaise, 14900);
+    assert.equal(wallet.deposits[0].status, 'credited');
+    verdict.value = 'SUCCESS'; // poll after credit also no-op
+    const poll = await api(base, 'POST', '/api/wallet/deposits/' + depId + '/status', {});
+    assert.equal(poll.json.wallet.balancePaise, 14900);
+
+    const dep2 = await api(base, 'POST', '/api/wallet/deposit', { amountRupees: 299 });
+    verdict.value = 'FAILURE';
+    const failed = await api(base, 'POST', '/api/wallet/deposits/' + dep2.json.deposit.id + '/status', {});
+    assert.equal(failed.json.deposit.status, 'failed');
+    wallet = (await api(base, 'GET', '/api/wallet')).json.wallet;
+    assert.equal(wallet.balancePaise, 14900, 'failed deposit adds nothing');
+  });
+});
+
+test('wallet checkout: pay with wallet deducts; insufficient creates no order; direct pay still works', async () => {
+  const verdict = { value: 'SUCCESS' };
+  await withServer({ config: exnPayConfig(), fetchImpl: walletFakeFetch([], verdict) }, async (base) => {
+    // Insufficient first: annual 719.70 with empty wallet.
+    const poor = await api(base, 'POST', '/api/orders', {
+      planId: 'premium-annual', deliveryTarget: '@buyer', paymentMethod: 'wallet',
+    });
+    assert.equal(poor.status, 400);
+    assert.equal(poor.json.error, 'INSUFFICIENT_WALLET');
+    assert.equal(poor.json.shortfallPaise, 71970);
+    assert.equal((await api(base, 'GET', '/api/orders')).json.orders.length, 0, 'no order created');
+
+    // Deposit 149 and credit via poll, then wallet-pay monthly 95.70.
+    const dep = await api(base, 'POST', '/api/wallet/deposit', { amountRupees: 149 });
+    await api(base, 'POST', '/api/wallet/deposits/' + dep.json.deposit.id + '/status', {});
+    const made = await api(base, 'POST', '/api/orders', {
+      planId: 'premium-monthly', deliveryTarget: '@buyer', paymentMethod: 'wallet',
+    });
+    assert.equal(made.status, 201);
+    assert.equal(made.json.order.status, 'paid');
+    assert.equal(made.json.order.paymentMethod, 'wallet');
+    assert.equal(made.json.order.statusLabel, 'Paid — awaiting approval');
+    assert.equal(made.json.wallet.balancePaise, 14900 - 9570);
+
+    // Direct EXN Pay still available for the next order.
+    const direct = await api(base, 'POST', '/api/orders', {
+      planId: 'premium-monthly', deliveryTarget: '@buyer',
+    });
+    assert.equal(direct.status, 201);
+    assert.equal(direct.json.order.status, 'pending_payment');
+    assert.ok(direct.json.payment.paymentUrl);
+    // Pending order can also be wallet-paid from Orders tab if balance covers
+    // it — here balance 53.30 < full price 319, so it must refuse cleanly.
+    const refuse = await api(base, 'POST', '/api/orders/' + direct.json.order.id + '/pay-wallet', {});
+    assert.equal(refuse.status, 400);
+    assert.equal(refuse.json.error, 'INSUFFICIENT_WALLET');
+  });
+});
+
+test('reject wallet-paid order: balance auto-refunded, refundPending false; EXN Pay reject stays manual', async () => {
+  const verdict = { value: 'SUCCESS' };
+  await withServer({ config: exnPayConfig(), fetchImpl: walletFakeFetch([], verdict) }, async (base) => {
+    const dep = await api(base, 'POST', '/api/wallet/deposit', { amountRupees: 149 });
+    await api(base, 'POST', '/api/wallet/deposits/' + dep.json.deposit.id + '/status', {});
+    const made = await api(base, 'POST', '/api/orders', {
+      planId: 'premium-monthly', deliveryTarget: '@buyer', paymentMethod: 'wallet',
+    });
+    const rejected = await api(base, 'POST', '/api/admin/orders/' + made.json.order.id + '/reject', {});
+    assert.equal(rejected.status, 200);
+    assert.equal(rejected.json.order.status, 'rejected');
+    assert.equal(rejected.json.order.paymentMethod, 'wallet');
+    assert.equal(rejected.json.order.walletRefunded, true);
+    assert.equal(rejected.json.order.refundPending, false);
+    const wallet = (await api(base, 'GET', '/api/wallet')).json.wallet;
+    assert.equal(wallet.balancePaise, 14900, 'full amount back in wallet');
+    const boot = await api(base, 'GET', '/api/bootstrap');
+    assert.equal(boot.json.firstPurchase.eligible, true, 'eligibility restored');
+
+    // EXN-Pay-paid reject: manual refund pending, wallet untouched.
+    const direct = await api(base, 'POST', '/api/orders', {
+      planId: 'premium-monthly', deliveryTarget: '@buyer',
+    });
+    await signedWebhook(base, {
+      order_id: direct.json.order.id, status: 'SUCCESS', amount: '95.70', utr: 'UTRD', customer_mobile: '',
+    });
+    const orders = (await api(base, 'GET', '/api/orders')).json.orders;
+    assert.equal(orders.find((o) => o.id === direct.json.order.id).paymentMethod, 'exnpay');
+    const rej2 = await api(base, 'POST', '/api/admin/orders/' + direct.json.order.id + '/reject', {});
+    assert.equal(rej2.json.order.refundPending, true);
+    assert.equal((await api(base, 'GET', '/api/wallet')).json.wallet.balancePaise, 14900);
+  });
 });

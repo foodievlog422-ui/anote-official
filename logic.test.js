@@ -219,3 +219,73 @@ test('approved order keeps budget + eligibility consumed', () => {
   assert.equal(L.isFirstPurchaseEligible(state), false);
   assert.equal(state.firstPurchaseUsed, true);
 });
+
+test('wallet deposit: minimum Rs.149 enforced, Rs.149 accepted', () => {
+  assert.equal(L.MIN_WALLET_DEPOSIT_PAISE, 14900);
+  assert.equal(L.validateWalletDeposit(14899).ok, false);
+  assert.equal(L.validateWalletDeposit(14899).message, 'Minimum wallet deposit is ₹149');
+  assert.equal(L.validateWalletDeposit(14900).ok, true);
+  assert.throws(
+    () => L.createDeposit(L.createState(), '111', 10000, { id: 'WALLET-LOW' }),
+    /Minimum wallet deposit is ₹149/);
+  const made = L.createDeposit(L.createState(), '111', 14900, { id: 'WALLET-OK' });
+  assert.equal(made.deposit.status, 'pending');
+  assert.equal(L.walletBalancePaise(made.state, '111'), 0, 'no credit before payment');
+});
+
+test('wallet deposit credit: SUCCESS credits exactly once, FAILURE never', () => {
+  let { state } = L.createDeposit(L.createState(), '111', 29900, { id: 'WALLET-1' });
+  let r = L.applyDepositVerdict(state, 'WALLET-1', 'PENDING', '');
+  assert.equal(r.changed, false);
+  assert.equal(L.walletBalancePaise(r.state, '111'), 0);
+  r = L.applyDepositVerdict(r.state, 'WALLET-1', 'SUCCESS', 'UTR1');
+  assert.equal(r.deposit.status, 'credited');
+  assert.equal(L.walletBalancePaise(r.state, '111'), 29900);
+  // Webhook redelivery + poll after credit: no double credit.
+  r = L.applyDepositVerdict(r.state, 'WALLET-1', 'SUCCESS', 'UTR1');
+  assert.equal(r.changed, false);
+  assert.equal(L.walletBalancePaise(r.state, '111'), 29900);
+
+  let failed = L.createDeposit(L.createState(), '222', 14900, { id: 'WALLET-2' });
+  failed = L.applyDepositVerdict(failed.state, 'WALLET-2', 'FAILURE', '');
+  assert.equal(failed.deposit.status, 'failed');
+  assert.equal(L.walletBalancePaise(failed.state, '222'), 0);
+});
+
+test('wallet pay: deducts balance, order paid; insufficient rejected', () => {
+  let { state } = L.createDeposit(L.createState(), '111', 14900, { id: 'WALLET-3' });
+  state = L.applyDepositVerdict(state, 'WALLET-3', 'SUCCESS', 'UTR3').state;
+  const made = L.createOrder(state, 'premium-monthly',
+    { telegramUserId: '111', deliveryTarget: '@buyer' }, { id: 'GS-W1' });
+  const paid = L.payOrderWithWallet(made.state, 'GS-W1', '111');
+  assert.equal(paid.order.status, 'paid');
+  assert.equal(paid.order.paymentMethod, 'wallet');
+  assert.equal(paid.balancePaise, 14900 - 9570);
+  assert.equal(L.walletBalancePaise(paid.state, '111'), 5330);
+  // Wallet survives later order transitions.
+  const approved = L.setOrderStatus(paid.state, 'GS-W1', 'approved');
+  assert.equal(L.walletBalancePaise(approved.state, '111'), 5330);
+
+  const poor = L.createOrder(L.createState(), 'premium-annual',
+    { telegramUserId: '333', deliveryTarget: '@buyer' }, { id: 'GS-W2' });
+  assert.throws(() => L.payOrderWithWallet(poor.state, 'GS-W2', '333'),
+    (e) => e.code === 'INSUFFICIENT_WALLET' && e.shortfallPaise === 71970);
+});
+
+test('rejecting wallet-paid order refunds balance automatically once', () => {
+  let { state } = L.createDeposit(L.createState(), '111', 14900, { id: 'WALLET-4' });
+  state = L.applyDepositVerdict(state, 'WALLET-4', 'SUCCESS', 'UTR4').state;
+  const made = L.createOrder(state, 'premium-monthly',
+    { telegramUserId: '111', deliveryTarget: '@buyer' }, { id: 'GS-W3' });
+  state = L.payOrderWithWallet(made.state, 'GS-W3', '111').state;
+  assert.equal(L.walletBalancePaise(state, '111'), 5330);
+  const rejected = L.setOrderStatus(state, 'GS-W3', 'rejected');
+  assert.equal(rejected.order.walletRefunded, true);
+  assert.equal(L.walletBalancePaise(rejected.state, '111'), 14900);
+  // Idempotent reject + later refunded: no double credit.
+  const again = L.setOrderStatus(rejected.state, 'GS-W3', 'rejected');
+  assert.equal(L.walletBalancePaise(again.state, '111'), 14900);
+  const refunded = L.setOrderStatus(again.state, 'GS-W3', 'refunded');
+  assert.equal(L.walletBalancePaise(refunded.state, '111'), 14900);
+  assert.equal(L.isFirstPurchaseEligible(refunded.state, '111'), true);
+});

@@ -540,6 +540,7 @@
   var serverMode = false, serverUser = null, isAdmin = true;
   var serverPrices = null, serverPayment = null, adminBudget = null;
   var firstPurchaseInfo = null, ownOrdersList = [], adminOrdersList = [];
+  var serverWallet = null, depositAmount = '149';
   var teamDestinationSet = false;
   function initData() {
     return (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData) || '';
@@ -563,6 +564,7 @@
       serverPrices = b.prices; serverPayment = b.payment;
       firstPurchaseInfo = b.firstPurchase;
       ownOrdersList = b.orders || [];
+      serverWallet = b.wallet || null;
       adminOrdersList = b.admin ? b.admin.orders : [];
       adminBudget = b.admin ? b.admin.budget : null;
       teamDestinationSet = b.admin ? b.admin.teamDestinationSet : false;
@@ -572,6 +574,14 @@
     }).catch(function () { return false; });
   }
   function myOrders() { return serverMode ? ownOrdersList : state.orders; }
+  function walletBalance() {
+    if (serverMode && serverWallet) return serverWallet.balancePaise || 0;
+    return L.walletBalancePaise(state, 'demo-user');
+  }
+  function myDeposits() {
+    if (serverMode && serverWallet) return serverWallet.deposits || [];
+    return (state.deposits || []).filter(function (d) { return d.telegramUserId === 'demo-user'; });
+  }
   function allOrders() { return serverMode ? adminOrdersList : state.orders; }
   function draftFor(planId) {
     if (serverMode && serverPrices && serverPrices[planId]) return serverPrices[planId];
@@ -680,7 +690,7 @@
   function howItWorks() {
     return '<section class="steps rise"' + delay(6) + '><h3>How ordering works</h3>' +
       '<div class="step"><div class="n">1</div><div><b>Choose a product</b><span>Pick a plan — your discount is already applied.</span></div></div>' +
-      '<div class="step"><div class="n">2</div><div><b>Pay directly for your order</b><span>No wallet top-up needed — pay on the secure EXN Pay page.</span></div></div>' +
+      '<div class="step"><div class="n">2</div><div><b>Pay directly for your order</b><span>No wallet top-up needed — pay on the secure EXN Pay page, or use wallet balance if you have added money (minimum deposit ₹149).</span></div></div>' +
       '<div class="step"><div class="n">3</div><div><b>Approval, then delivery</b><span>Approved orders are delivered within 7 days. Track status in Orders.</span></div></div></section>';
   }
 
@@ -758,8 +768,15 @@
           ' (' + draft.discountPercent + '%)</span><span class="off-amt">-' + L.formatINR(draft.discountPaise) + '</span></div>'
         : '<div class="line"><span>Discount</span><span>—</span></div>') +
       '<div class="total"><span>Total to pay</span><span>' + L.formatINR(draft.payablePaise) + '</span></div>' +
+      '<div class="line"><span>Wallet balance</span><b>' + L.formatINR(walletBalance()) + '</b></div>' +
       '</div>' + paymentBox() +
-      '<button class="btn" data-act="create-order">Confirm order — ' + L.formatINR(draft.payablePaise) + ' ' + ICON.arrow + '</button>' +
+      (walletBalance() >= draft.payablePaise
+        ? '<button class="btn" data-act="create-order-wallet">Pay with wallet — ' + L.formatINR(draft.payablePaise) + ' ' + ICON.arrow + '</button>'
+        : '<div class="note" style="margin:10px 0">Wallet balance is short by ' +
+          L.formatINR(draft.payablePaise - walletBalance()) +
+          '. You can add money in the Wallet tab (minimum deposit ₹149), or pay directly below.</div>' +
+          '<button class="btn ghost" data-act="go-wallet">Add money to wallet</button>') +
+      '<button class="btn" data-act="create-order">Pay directly with EXN Pay — ' + L.formatINR(draft.payablePaise) + ' ' + ICON.arrow + '</button>' +
       '<div class="note" style="text-align:center;margin-top:9px">Track your order status in the Orders tab.</div>';
   }
 
@@ -791,6 +808,9 @@
           '<input class="f" data-note="' + esc(o.id) + '" placeholder="e.g. Premium gifted to @username" value="' + esc(noteDraft[o.id] || '') + '">' +
           '<button class="btn small" data-status="delivered" data-id="' + esc(o.id) + '">Mark as Delivered</button>' +
           '<button class="btn ghost small" data-status="refunded" data-id="' + esc(o.id) + '">Refund</button>';
+      } else if (o.status === 'rejected' && o.paymentMethod === 'wallet') {
+        html += '<div class="note" style="margin-top:7px">Wallet-paid order — ' +
+          L.formatINR(o.payablePaise) + ' was refunded to the customer wallet automatically.</div>';
       } else if (o.status === 'rejected') {
         html += '<div class="note" style="margin-top:7px;color:#fca5a5"><b>Refund pending:</b> EXN Pay has no refund API — refund ' +
           L.formatINR(o.payablePaise) + ' to the customer manually, then mark it refunded.</div>' +
@@ -798,6 +818,9 @@
       }
     } else if (o.status === 'approved') {
       html += '<div class="note" style="margin-top:7px">Approved — delivery within 7 days.</div>';
+    } else if (o.status === 'rejected' && o.paymentMethod === 'wallet') {
+      html += '<div class="note" style="margin-top:7px">Rejected. ' + L.formatINR(o.payablePaise) +
+        ' was refunded to your wallet automatically.</div>';
     } else if (o.status === 'rejected') {
       html += '<div class="note" style="margin-top:7px">Rejected. Your refund will be sent manually by the owner.</div>';
     } else if (o.status === 'paid') {
@@ -806,7 +829,11 @@
       var payReady = serverPayment && serverPayment.ready;
       if (payReady) {
         html += '<div class="note" style="margin-top:7px">Pay the exact amount shown on the payment page — a few paise may be added for auto-verification.</div>' +
-          '<button class="btn small" data-pay="' + esc(o.id) + '">Pay now</button>' +
+          (walletBalance() >= o.payablePaise
+            ? '<button class="btn small" data-paywallet="' + esc(o.id) + '">Pay with wallet — ' + L.formatINR(o.payablePaise) + '</button>'
+            : '<div class="note" style="margin-top:7px">Wallet balance ' + L.formatINR(walletBalance()) +
+              ' is short by ' + L.formatINR(o.payablePaise - walletBalance()) + ' for this order.</div>') +
+          '<button class="btn small" data-pay="' + esc(o.id) + '">Pay now with EXN Pay</button>' +
           '<button class="btn ghost small" data-checkpay="' + esc(o.id) + '">I have paid — check status</button>';
       } else {
         html += '<div class="note" style="margin-top:7px">Payment setup is pending — please do not send payment yet.</div>';
@@ -829,18 +856,46 @@
   function walletView() {
     var setup = serverMode && serverPayment ? serverPayment : L.paymentSetup();
     var history = myOrders().slice().reverse().slice(0, 5);
+    var deposits = myDeposits().slice().reverse();
+    var presets = [149, 299, 499];
     return '<h2 class="page">Wallet</h2>' +
       '<section class="wallet-card rise"><div class="bal-k">ANOTE WALLET BALANCE</div>' +
-      '<div class="bal">₹0.00</div>' +
+      '<div class="bal">' + L.formatINR(walletBalance()) + '</div>' +
       '<div class="note" style="color:rgba(255,255,255,.75)">Payment setup: <b style="color:#fff">' +
       (setup.ready ? 'Ready' : 'Pending') + '</b></div></section>' +
-      '<div class="offer-line">' + ICON.shield + '<span>No wallet top-up is needed to buy. Pay directly for each order on the secure EXN Pay payment page.</span></div>' +
+      '<div class="offer-line">' + ICON.shield + '<span>No wallet top-up is needed to buy. Pay directly for each order on the secure EXN Pay payment page — adding money is optional.</span></div>' +
+      '<section class="card rise" style="margin-top:14px"><h3>Add money</h3>' +
+      '<div class="note">Minimum wallet deposit is ₹149. Balance is added automatically after payment is confirmed. Pay the exact amount shown on the payment page — a few paise may be added for auto-verification.</div>' +
+      '<div class="chips" style="margin-top:12px">' + presets.map(function (amt) {
+        return '<button class="chip' + (depositAmount === String(amt) ? ' on' : '') + '" data-deposit-preset="' + amt + '">₹' + amt + '</button>';
+      }).join('') + '</div>' +
+      '<label class="f">Deposit amount (₹)</label>' +
+      '<input class="f" id="f-deposit" type="number" inputmode="decimal" min="149" step="1" value="' + esc(depositAmount) + '">' +
+      '<button class="btn" data-act="add-money">Add money ' + ICON.arrow + '</button></section>' +
+      (deposits.length
+        ? '<div class="section-head"><h2>Deposits</h2><span>' + deposits.length + ' total</span></div>' +
+          deposits.map(function (d, i) {
+            var label = d.status === 'credited' ? 'Added to wallet'
+              : d.status === 'failed' ? 'Payment failed' : 'Pending payment';
+            return '<article class="order rise"' + delay(i) + '><div class="row"><div>' +
+              '<div style="font-weight:950;font-size:14px">Wallet deposit</div>' +
+              '<div class="note">Deposit ID: ' + esc(d.id) + '</div></div>' +
+              '<span class="' + (d.status === 'credited' ? 'badge solid' : d.status === 'failed' ? 'badge danger' : 'badge') + '">' + label + '</span></div>' +
+              '<div class="row" style="margin-top:8px"><span class="note">Amount</span><b>' + L.formatINR(d.amountPaise) + '</b></div>' +
+              (d.status === 'pending' && serverMode
+                ? '<button class="btn small" data-depositpay="' + esc(d.id) + '">Pay now</button>' +
+                  '<button class="btn ghost small" data-depositcheck="' + esc(d.id) + '">I have paid — check status</button>'
+                : '') +
+              '</article>';
+          }).join('')
+        : '') +
       '<div class="section-head"><h2>Payment history</h2><span>' + myOrders().length + ' orders</span></div>' +
       (history.length
         ? history.map(function (o, i) {
             return '<article class="order rise"' + delay(i) + '><div class="row"><div>' +
               '<div style="font-weight:950;font-size:14px">' + esc(o.productName) + ' (' + esc(o.planLabel) + ')</div>' +
-              '<div class="note">Order ID: ' + esc(o.id) + '</div></div>' +
+              '<div class="note">Order ID: ' + esc(o.id) +
+              (o.paymentMethod ? ' · Paid with ' + (o.paymentMethod === 'wallet' ? 'wallet' : 'EXN Pay') : '') + '</div></div>' +
               '<span class="' + badgeCls(o.status) + '">' + esc(STATUS_LABEL[o.status] || o.status) + '</span></div>' +
               '<div class="row" style="margin-top:8px"><span class="note">Order amount</span><b>' + L.formatINR(o.payablePaise) + '</b></div></article>';
           }).join('')
@@ -879,7 +934,7 @@
       '<div class="box"><div class="v">' + L.formatINR(b.heldPaise) + '</div><div class="k">USE / RESERVE</div></div>' +
       '<div class="box"><div class="v">' + L.formatINR(b.remainingPaise) + '</div><div class="k">REMAINING BUDGET</div></div></div>' +
       '<div class="paybox">' + ICON.alert + '<div><b>Payment setup:</b> ' + (setup.ready ? 'Ready' : 'Pending — EXN Pay API key not added yet') +
-      '<br>Paid orders wait for your Approve / Reject. Approved = delivery within 7 days by you. Rejected = manual refund pending.</div></div>' +
+      '<br>Paid orders wait for your Approve / Reject. Approved = delivery within 7 days by you. Rejected wallet orders refund to balance automatically; rejected EXN Pay orders need manual refund.</div></div>' +
       '<div class="section-head"><h2>All orders</h2><span>' + allOrders().length + ' total</span></div>' +
       (allOrders().length
         ? allOrders().slice().reverse().map(function (o, i) { return orderCard(o, true, i); }).join('')
@@ -1027,25 +1082,91 @@
           }).catch(function (e) { toast(e.message); });
       });
     });
+    document.querySelectorAll('[data-paywallet]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        var id = el.getAttribute('data-paywallet');
+        apiFetch('/api/orders/' + encodeURIComponent(id) + '/pay-wallet', { method: 'POST', body: '{}' })
+          .then(function () { return refreshBootstrap(); }).then(function () {
+            render(); toast('Paid with wallet — waiting for approval');
+          }).catch(function (e) { toast(e.message); });
+      });
+    });
+    document.querySelectorAll('[data-deposit-preset]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        depositAmount = el.getAttribute('data-deposit-preset'); render();
+      });
+    });
+    var depositInput = document.getElementById('f-deposit');
+    if (depositInput) depositInput.addEventListener('input', function () {
+      depositAmount = depositInput.value;
+    });
+    document.querySelectorAll('[data-depositpay]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        var id = el.getAttribute('data-depositpay');
+        apiFetch('/api/wallet/deposits/' + encodeURIComponent(id) + '/pay', { method: 'POST', body: '{}' })
+          .then(function (r) { openPayment(r.paymentUrl, r.chargedAmount); })
+          .catch(function (e) { toast(e.message); });
+      });
+    });
+    document.querySelectorAll('[data-depositcheck]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        var id = el.getAttribute('data-depositcheck');
+        apiFetch('/api/wallet/deposits/' + encodeURIComponent(id) + '/status', { method: 'POST', body: '{}' })
+          .then(function (r) {
+            return refreshBootstrap().then(function () {
+              render();
+              toast(r.txnStatus === 'SUCCESS' ? 'Money added to your wallet'
+                : r.txnStatus === 'FAILURE' ? 'Deposit payment failed — no money was added'
+                : 'Deposit not confirmed yet — wait a minute and check again');
+            });
+          }).catch(function (e) { toast(e.message); });
+      });
+    });
     document.querySelectorAll('[data-act]').forEach(function (el) {
       el.addEventListener('click', function () {
         var act = el.getAttribute('data-act');
         if (act === 'open-premium') go('premium');
         else if (act === 'go-home') go('home');
+        else if (act === 'go-wallet') go('wallet');
+        else if (act === 'add-money') {
+          var input = document.getElementById('f-deposit');
+          var rupees = Number(input ? input.value : depositAmount);
+          if (!isFinite(rupees) || Math.round(rupees * 100) < L.MIN_WALLET_DEPOSIT_PAISE) {
+            toast('Minimum wallet deposit is ₹149'); return;
+          }
+          if (!serverMode) { toast('Payment setup is pending — please do not send payment yet.'); return; }
+          apiFetch('/api/wallet/deposit', {
+            method: 'POST',
+            body: JSON.stringify({ amountPaise: Math.round(rupees * 100) })
+          }).then(function (r) {
+            return refreshBootstrap().then(function () {
+              render();
+              if (r.paymentUrl) {
+                toast('Deposit created: ' + r.deposit.id);
+                openPayment(r.paymentUrl, r.chargedAmount);
+              } else {
+                toast(r.paymentError || 'Deposit created — tap Pay now to continue');
+              }
+            });
+          }).catch(function (e) { toast(e.message); });
+        }
         else if (act === 'reset') {
           state = L.createState(); noteDraft = {}; save(); render(); toast('Demo data reset');
-        } else if (act === 'create-order') {
+        } else if (act === 'create-order' || act === 'create-order-wallet') {
+          var payWithWallet = act === 'create-order-wallet';
           form.customerTelegram = (document.getElementById('f-customer') || {}).value || '';
           form.deliveryTarget = (document.getElementById('f-target') || {}).value || '';
           if (!form.deliveryTarget.trim()) { toast('Enter the delivery target username'); return; }
           if (serverMode) {
             apiFetch('/api/orders', {
               method: 'POST',
-              body: JSON.stringify({ planId: planId, customerTelegram: form.customerTelegram, deliveryTarget: form.deliveryTarget })
+              body: JSON.stringify({ planId: planId, customerTelegram: form.customerTelegram, deliveryTarget: form.deliveryTarget, paymentMethod: payWithWallet ? 'wallet' : 'exnpay' })
             }).then(function (r) {
               return refreshBootstrap().then(function () {
                 go('orders');
-                if (r.payment && r.payment.paymentUrl) {
+                if (payWithWallet) {
+                  toast('Paid with wallet — waiting for approval');
+                } else if (r.payment && r.payment.paymentUrl) {
                   toast('Order created: ' + r.order.id);
                   openPayment(r.payment.paymentUrl, r.payment.chargedAmount);
                 } else if (r.paymentError) {
@@ -1057,9 +1178,19 @@
             }).catch(function (e) { toast(e.message); });
             return;
           }
-          var made = L.createOrder(state, planId, form);
-          state = made.state; save();
-          toast('Order created: ' + made.order.id + ' — Pending payment');
+          var made = L.createOrder(state, planId,
+            Object.assign({}, form, { telegramUserId: 'demo-user' }));
+          state = made.state;
+          if (payWithWallet) {
+            try {
+              var paidLocal = L.payOrderWithWallet(state, made.order.id, 'demo-user');
+              state = paidLocal.state; save();
+              toast('Paid with wallet — waiting for approval');
+            } catch (e) { save(); toast(e.message); }
+          } else {
+            save();
+            toast('Order created: ' + made.order.id + ' — Pending payment');
+          }
           go('orders');
         }
       });

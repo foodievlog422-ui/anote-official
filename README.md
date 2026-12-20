@@ -51,16 +51,22 @@ the owner pastes it himself. It must never be sent in chat or committed.
   `GET /api/admin/summary`, `GET /api/admin/orders`,
   `GET /api/admin/orders/:id/forward`,
   `POST /api/admin/orders/:id/approve`, `POST /api/admin/orders/:id/reject`,
-  `POST /api/admin/orders/:id/status`, `POST /tg/webhook`.
+  `POST /api/admin/orders/:id/status`, `POST /tg/webhook`,
+  `GET /api/wallet`, `POST /api/wallet/deposit`,
+  `POST /api/wallet/deposits/:id/pay`, `POST /api/wallet/deposits/:id/status`,
+  `POST /api/orders/:id/pay-wallet`.
 - **Server-side enforcement** (`logic.js`, same code as UI + tests):
   first-purchase 70% OFF pre-applied **once per Telegram user id**
   (Monthly ₹319 → ₹95.70, Annual ₹2,399 → ₹719.70/year), ₹35,000 sponsor
   budget tracker with auto-stop, order lifecycle
   `pending_payment → paid → approved → delivered` (owner delivers within
   7 days of approval; delivery note required) or `paid → rejected`
-  (manual refund pending — EXN Pay has no refund API).
-  **No wallet top-up to buy**: customers pay directly per order on the
-  EXN Pay page; the Wallet tab is balance/payment-history display only.
+  (EXN-Pay-paid = manual refund pending, no refund API; wallet-paid =
+  balance refunded automatically).
+  **Wallet deposit is optional** (owner 2026-12-20, **minimum ₹149**):
+  customers can pay directly per order on the EXN Pay page — deposit is
+  never a purchase gate — or add money in the Wallet tab and pay from
+  balance.
   Failed/cancelled/refunded/rejected releases budget + first-purchase
   eligibility; approve/reject are idempotent and paid-only.
 - **Other products** — Free Fire Diamonds (all servers), BGMI UC,
@@ -72,10 +78,12 @@ the owner pastes it himself. It must never be sent in chat or committed.
   via `scripts/setup-bot.js` after env is set. It refuses to run without
   `BOT_TOKEN` + `PUBLIC_URL` and prints the owner steps instead.
 - **Storage** (`store.js`) — JSON file store (`data/orders.json`, atomic
-  writes) behind a small `load()/save()` interface so Supabase can replace
-  it later. **Production needs a real DB**: Render free has no persistent
-  disk and Vercel's filesystem is ephemeral (`api/index.js` is only a
-  serverless entry point; its `/tmp` store will not persist).
+  writes) holding `{ orders, wallets, deposits }` behind a small
+  `load()/save()` interface so Supabase can replace it later.
+  **Production needs a real DB**: Render free has no persistent disk and
+  Vercel's filesystem is ephemeral (`api/index.js` is only a serverless
+  entry point; its `/tmp` store will not persist) — wallet balances and
+  deposits are in that same ephemeral store until the DB lands.
 - **Config** (`config.js`, env-driven) — `BOT_NAME` (default
   `ANOTE OFFICIAL`), `BOT_USERNAME`, `BOT_TOKEN`, `TG_WEBHOOK_SECRET`,
   `PUBLIC_URL`, `ADMIN_TELEGRAM_IDS`, `NORMAL_DISCOUNT_PERCENT` (default 0,
@@ -112,7 +120,18 @@ Same gateway the NexaBattle tournament app uses. Flow:
 4. Fallback: **I have paid — check status** in Orders calls
    `POST /api/orders/:id/payment-status`, which asks EXN Pay
    `/api/check-order-status` and applies the same verdict.
-5. `paymentReady` (health/bootstrap) is true **only** when
+5. **Wallet deposit** (optional, minimum ₹149): Wallet tab → Add money
+   (₹149/₹299/₹499 presets or custom amount; below ₹149 rejected in UI
+   and server with "Minimum wallet deposit is ₹149") creates a deposit
+   `WALLET-…` + EXN Pay order for that amount. Webhook SUCCESS / status
+   poll SUCCESS credits the balance **exactly once**; FAILURE credits
+   nothing. Checkout offers **Pay with wallet** when balance covers the
+   payable amount (deducts, order `paid`, `paymentMethod: 'wallet'`,
+   then the same Approve/Reject flow); insufficient balance shows the
+   shortfall and direct EXN Pay stays available. Rejecting a
+   wallet-paid order refunds the balance automatically; rejecting an
+   EXN-Pay-paid order stays manual-refund-pending.
+6. `paymentReady` (health/bootstrap) is true **only** when
    `EXNPAY_API_KEY` (or `TRANZUPI_API_KEY`) is set. The key/secret are
    server-side only and never sent to the Mini App.
 
@@ -130,12 +149,13 @@ step: test a real small order end-to-end and confirm delivery.
 
 ## Tests
 
-36 tests pass (`npm test`): logic tests (prices, 70% maths, budget,
-lifecycle, forward text, payment gating + key non-exposure) plus server
+44 tests pass (`npm test`): logic tests (prices, 70% maths, budget,
+lifecycle, forward text, payment gating + key non-exposure, wallet
+deposit minimum/credit-once/wallet-pay/reject-refund) plus server
 tests (bootstrap/prices, order lifecycle, initData auth, Telegram
-webhook, static design checks) plus EXN Pay tests with injected fake
-fetch (checkout success/failure+retry, webhook signature valid/invalid
-+ idempotent paid, status poll SUCCESS/FAILURE, no-key gating).
+webhook, static design checks) plus EXN Pay + wallet API tests with
+injected fake fetch (checkout, webhook, status poll, deposit credit,
+wallet checkout, insufficient balance, reject refunds).
 No test calls the real Telegram or EXN Pay APIs.
 
 ## Pending before real launch

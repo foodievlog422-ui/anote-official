@@ -22,7 +22,11 @@
     // this budget; the offer auto-stops when the remainder cannot cover it.
     // Admin view only — never show the remaining budget to customers.
     sponsorBudgetPaise: 3500000, // Rs.35,000
+    // Owner decision 2026-12-20: wallet deposit minimum Rs.149. Deposit is
+    // OPTIONAL — direct EXN Pay per order stays available, never a gate.
+    minWalletDepositPaise: 14900,
   };
+  const MIN_WALLET_DEPOSIT_PAISE = CONFIG.minWalletDepositPaise;
 
   // Payment collection stays DISABLED until the owner pastes his EXN Pay
   // merchant API key into deployment env. Never invent a value here, and
@@ -118,15 +122,36 @@
   }
 
   // ---- State -------------------------------------------------------------
-  // state = { firstPurchaseUsed, orders: [...] }
-  // NOTE (prototype): one local state = one demo user + admin order book.
-  // Real launch needs per-user server state; see README.
+  // state = { firstPurchaseUsed, orders: [...],
+  //           wallets: { telegramUserId: balancePaise },
+  //           deposits: [{ id, telegramUserId, amountPaise, status }] }
+  // Deposit status: pending -> credited (EXN Pay SUCCESS, exactly once)
+  //                              \-> failed   (EXN Pay FAILURE, no credit)
   function createState() {
-    return { firstPurchaseUsed: false, orders: [] };
+    return { firstPurchaseUsed: false, orders: [], wallets: {}, deposits: [] };
   }
 
   function ordersOf(state) {
     return state && Array.isArray(state.orders) ? state.orders : [];
+  }
+  function walletsOf(state) {
+    return state && state.wallets && typeof state.wallets === 'object' ? state.wallets : {};
+  }
+  function depositsOf(state) {
+    return state && Array.isArray(state.deposits) ? state.deposits : [];
+  }
+  function walletBalancePaise(state, userId) {
+    const bal = walletsOf(state)[String(userId)];
+    return typeof bal === 'number' && bal > 0 ? bal : 0;
+  }
+  function validateWalletDeposit(amountPaise) {
+    if (!Number.isInteger(amountPaise) || amountPaise <= 0) {
+      return { ok: false, message: 'Enter a valid deposit amount.' };
+    }
+    if (amountPaise < MIN_WALLET_DEPOSIT_PAISE) {
+      return { ok: false, message: 'Minimum wallet deposit is ₹149' };
+    }
+    return { ok: true, message: '' };
   }
 
   // userId (Telegram numeric id) is optional: omitted = legacy single-user
@@ -184,9 +209,12 @@
     );
   }
 
-  function syncState(orders) {
+  // Preserve wallets/deposits through every order transition.
+  function syncState(orders, prevState) {
     return {
       orders,
+      wallets: Object.assign({}, walletsOf(prevState)),
+      deposits: depositsOf(prevState).slice(),
       firstPurchaseUsed: orders.some(
         (o) => o.firstPurchaseApplied && ['paid', 'approved', 'sent_to_team', 'delivered'].includes(o.status)
       ),
@@ -208,9 +236,11 @@
       customerTelegram: (c.customerTelegram || '').trim(),
       deliveryTarget: (c.deliveryTarget || '').trim(),
       deliveryNote: '',
+      paymentMethod: null, // 'wallet' | 'exnpay' once paid
+      walletRefunded: false,
       statusHistory: [{ status: 'pending_payment', at: m.at || new Date().toISOString() }],
     });
-    return { state: syncState(ordersOf(state).concat(order)), order };
+    return { state: syncState(ordersOf(state).concat(order), state), order };
   }
 
   // Move an order through its lifecycle. Delivered REQUIRES a delivery note.
@@ -224,7 +254,7 @@
     if (current.status === status) {
       // Idempotent: double-tap Approve/Reject (or webhook redelivery)
       // returns the order unchanged, no duplicate history entry.
-      return { state: syncState(orders), order: current };
+      return { state: syncState(orders, state), order: current };
     }
     if (!TRANSITIONS[current.status].includes(status)) {
       throw new Error('setOrderStatus: ' + current.status + ' -> ' + status + ' not allowed');
@@ -240,7 +270,20 @@
       statusHistory: (current.statusHistory || []).concat({ status, at }),
     });
     orders[idx] = updated;
-    return { state: syncState(orders), order: updated };
+    let next = syncState(orders, state);
+    // Wallet-paid order rejected/refunded: balance returns automatically,
+    // exactly once. EXN-Pay-paid stays manual-refund-pending (no refund API).
+    if ((status === 'rejected' || status === 'refunded') &&
+        current.paymentMethod === 'wallet' && !current.walletRefunded &&
+        current.telegramUserId != null) {
+      const wallets = Object.assign({}, next.wallets);
+      const uid = String(current.telegramUserId);
+      wallets[uid] = (wallets[uid] || 0) + (current.payablePaise || 0);
+      updated.walletRefunded = true;
+      orders[idx] = updated;
+      next = Object.assign({}, next, { orders, wallets });
+    }
+    return { state: next, order: updated };
   }
 
   // Back-compat helper: record a finished outcome in one step.
@@ -260,7 +303,93 @@
       deliveryNote: '',
       statusHistory: [{ status: outcome === 'success' ? 'paid' : outcome, at }],
     });
-    return { state: syncState(ordersOf(state).concat(order)), order };
+    return { state: syncState(ordersOf(state).concat(order), state), order };
+  }
+
+  // ---- Wallet ------------------------------------------------------------
+  // Optional deposit (min Rs.149) via EXN Pay; direct pay stays available.
+  function createDeposit(state, userId, amountPaise, meta) {
+    const check = validateWalletDeposit(amountPaise);
+    if (!check.ok) throw new Error(check.message);
+    const m = meta || {};
+    const deposit = {
+      id: m.id || 'WALLET-' + Date.now().toString(36).toUpperCase(),
+      telegramUserId: String(userId),
+      amountPaise,
+      status: 'pending',
+      at: m.at || new Date().toISOString(),
+      creditedAt: null,
+      payment: null,
+      utr: '',
+    };
+    const next = syncState(ordersOf(state), state);
+    next.deposits = depositsOf(state).concat(deposit);
+    return { state: next, deposit };
+  }
+
+  // EXN Pay verdict for a deposit. SUCCESS credits exactly once (webhook
+  // redelivery / status poll after credit are no-ops); FAILURE never credits.
+  function applyDepositVerdict(state, depositId, txnStatus, utr, at) {
+    const deposits = depositsOf(state).slice();
+    const idx = deposits.findIndex((d) => d.id === depositId);
+    if (idx === -1) throw new Error('applyDepositVerdict: deposit not found ' + depositId);
+    const current = deposits[idx];
+    if (current.status !== 'pending') {
+      return { state: syncState(ordersOf(state), state), deposit: current, changed: false };
+    }
+    const target = txnStatus === 'SUCCESS' ? 'credited' : txnStatus === 'FAILURE' ? 'failed' : null;
+    if (!target) return { state: syncState(ordersOf(state), state), deposit: current, changed: false };
+    const updated = Object.assign({}, current, {
+      status: target,
+      utr: utr || current.utr || '',
+      creditedAt: target === 'credited' ? (at || new Date().toISOString()) : null,
+    });
+    deposits[idx] = updated;
+    const next = syncState(ordersOf(state), state);
+    next.deposits = deposits;
+    if (target === 'credited') {
+      const wallets = Object.assign({}, next.wallets);
+      wallets[updated.telegramUserId] =
+        (wallets[updated.telegramUserId] || 0) + updated.amountPaise;
+      next.wallets = wallets;
+    }
+    return { state: next, deposit: updated, changed: true };
+  }
+
+  // Pay a pending order from wallet balance. Deducts + marks paid; the
+  // order then follows the same admin Approve/Reject flow as EXN Pay.
+  function payOrderWithWallet(state, orderId, userId) {
+    const orders = ordersOf(state).slice();
+    const idx = orders.findIndex((x) => x.id === orderId);
+    if (idx === -1) throw new Error('payOrderWithWallet: order not found ' + orderId);
+    const current = orders[idx];
+    if (userId != null && String(current.telegramUserId) !== String(userId)) {
+      throw new Error('payOrderWithWallet: order not found ' + orderId);
+    }
+    if (current.status !== 'pending_payment') {
+      throw new Error('This order is not waiting for payment.');
+    }
+    const uid = String(current.telegramUserId);
+    const balance = walletBalancePaise(state, uid);
+    if (balance < current.payablePaise) {
+      const err = new Error('Insufficient wallet balance. You need ' +
+        formatINR(current.payablePaise - balance) + ' more, or pay directly with EXN Pay.');
+      err.code = 'INSUFFICIENT_WALLET';
+      err.balancePaise = balance;
+      err.shortfallPaise = current.payablePaise - balance;
+      throw err;
+    }
+    const paid = setOrderStatus(state, orderId, 'paid');
+    const nextOrders = paid.state.orders.map((x) => (x.id === orderId
+      ? Object.assign({}, x, {
+          paymentMethod: 'wallet',
+          payment: { provider: 'wallet', txnStatus: 'SUCCESS' },
+        })
+      : x));
+    const wallets = Object.assign({}, paid.state.wallets);
+    wallets[uid] = balance - current.payablePaise;
+    const next = Object.assign({}, paid.state, { orders: nextOrders, wallets });
+    return { state: next, order: nextOrders.find((x) => x.id === orderId), balancePaise: wallets[uid] };
   }
 
   // Clean one-tap forward text for the owner's team.
@@ -290,10 +419,13 @@
   }
 
   return {
-    CONFIG, PAYMENT_CONFIG, CATALOG, ORDER_STATUSES, STATUS_LABEL, statusLabel,
+    CONFIG, MIN_WALLET_DEPOSIT_PAISE, PAYMENT_CONFIG, CATALOG,
+    ORDER_STATUSES, STATUS_LABEL, statusLabel,
     paymentSetup, findPlan, priceFor, createState,
     isFirstPurchaseEligible, budgetSummary, canApplyFirstPurchase,
     draftOrder, createOrder, setOrderStatus, applyOrderOutcome,
+    walletBalancePaise, validateWalletDeposit, createDeposit,
+    applyDepositVerdict, payOrderWithWallet,
     formatOrderForTeam, formatINR,
   };
 });

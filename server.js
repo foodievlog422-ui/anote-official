@@ -87,7 +87,8 @@ function createHandler(options) {
     if (!target) return { state, order, changed: false };
     const result = L.setOrderStatus(state, order.id, target);
     const orders = result.state.orders.map((x) => (x.id === order.id
-      ? { ...x, payment: { ...(x.payment || {}), provider: 'exnpay', txnStatus, utr: utr || (x.payment && x.payment.utr) || '' } }
+      ? { ...x, paymentMethod: target === 'paid' ? 'exnpay' : x.paymentMethod,
+          payment: { ...(x.payment || {}), provider: 'exnpay', txnStatus, utr: utr || (x.payment && x.payment.utr) || '' } }
       : x));
     const next = { ...result.state, orders };
     store.save(next);
@@ -133,9 +134,39 @@ function createHandler(options) {
   }
   function publicOrder(ord) {
     // Orders hold no secrets. statusLabel is the exact customer wording;
-    // refundPending flags a rejected paid order awaiting the owner's
-    // manual refund (EXN Pay has no refund API).
-    return { ...ord, statusLabel: L.statusLabel(ord.status), refundPending: ord.status === 'rejected' };
+    // refundPending flags a rejected EXN-Pay-paid order awaiting the
+    // owner's manual refund (no refund API). Wallet-paid rejects refund
+    // to balance automatically, so they are never refundPending.
+    return {
+      ...ord,
+      statusLabel: L.statusLabel(ord.status),
+      refundPending: ord.status === 'rejected' && ord.paymentMethod !== 'wallet',
+    };
+  }
+  function walletInfo(state, userId) {
+    return {
+      balancePaise: L.walletBalancePaise(state, userId),
+      minDepositPaise: L.MIN_WALLET_DEPOSIT_PAISE,
+      deposits: (state.deposits || [])
+        .filter((d) => String(d.telegramUserId) === String(userId)),
+    };
+  }
+  // Attach EXN Pay payment page to a pending wallet deposit.
+  async function attachDepositPayment(state, deposit) {
+    const payment = await createExnPayOrder(cfg.payment, {
+      id: deposit.id,
+      amountPaise: deposit.amountPaise,
+      remark: 'ANOTE OFFICIAL wallet deposit',
+    }, { fetchImpl, publicUrl: cfg.publicUrl || 'https://anote-official.vercel.app' });
+    const deposits = state.deposits.map((d) => (d.id === deposit.id ? { ...d, payment } : d));
+    const next = { ...state, deposits };
+    store.save(next);
+    return { state: next, deposit: deposits.find((d) => d.id === deposit.id), payment };
+  }
+  function applyDepositVerdict(state, deposit, txnStatus, utr) {
+    const result = L.applyDepositVerdict(state, deposit.id, txnStatus, utr);
+    if (result.changed) store.save(result.state);
+    return result;
   }
 
   async function handler(req, res) {
@@ -204,6 +235,7 @@ function createHandler(options) {
           normalDiscountPercent: cfg.normalDiscountPercent,
           firstPurchase: { eligible: offer.ok, reason: offer.reason },
           prices: planPrices(state, userId),
+          wallet: walletInfo(state, userId),
           orders: ownOrders(state, userId).map(publicOrder),
           admin: auth.isAdmin
             ? {
@@ -242,6 +274,28 @@ function createHandler(options) {
           }, { id: 'GS-' + crypto.randomBytes(4).toString('hex').toUpperCase() }, lcfg);
         } catch (e) {
           return sendJson(res, 400, { ok: false, error: 'ORDER_REJECTED', message: e.message });
+        }
+        // Optional wallet payment at checkout. Direct EXN Pay stays the
+        // default; insufficient balance creates NO order (no budget hold).
+        if (String(body.paymentMethod || '') === 'wallet') {
+          try {
+            const paid = L.payOrderWithWallet(made.state, made.order.id, String(auth.user.id));
+            store.save(paid.state);
+            return sendJson(res, 201, {
+              ok: true,
+              order: publicOrder(paid.order),
+              payment: { ...L.paymentSetup(cfg.payment), method: 'wallet' },
+              wallet: walletInfo(paid.state, String(auth.user.id)),
+            });
+          } catch (e) {
+            return sendJson(res, 400, {
+              ok: false,
+              error: e.code || 'WALLET_PAYMENT_FAILED',
+              message: e.message,
+              balancePaise: e.balancePaise,
+              shortfallPaise: e.shortfallPaise,
+            });
+          }
         }
         store.save(made.state);
         const setup = L.paymentSetup(cfg.payment);
@@ -316,6 +370,126 @@ function createHandler(options) {
         }
       }
 
+      // Pay a pending order from wallet balance (Orders tab alternative
+      // to direct EXN Pay; deposit is never required to buy).
+      const payWalletMatch = pathname.match(/^\/api\/orders\/([^/]+)\/pay-wallet$/);
+      if (req.method === 'POST' && payWalletMatch) {
+        const auth = authenticate(req, res);
+        if (!auth) return;
+        const state = store.load();
+        const order = state.orders.find((x) => x.id === payWalletMatch[1]);
+        if (!order || String(order.telegramUserId) !== String(auth.user.id)) {
+          return sendJson(res, 404, { ok: false, error: 'ORDER_NOT_FOUND' });
+        }
+        try {
+          const paid = L.payOrderWithWallet(state, order.id, String(auth.user.id));
+          store.save(paid.state);
+          return sendJson(res, 200, {
+            ok: true, order: publicOrder(paid.order),
+            wallet: walletInfo(paid.state, String(auth.user.id)),
+          });
+        } catch (e) {
+          return sendJson(res, e.code === 'INSUFFICIENT_WALLET' ? 400 : 409, {
+            ok: false, error: e.code || 'WALLET_PAYMENT_FAILED', message: e.message,
+            balancePaise: e.balancePaise, shortfallPaise: e.shortfallPaise,
+          });
+        }
+      }
+
+      // ---- wallet (optional deposit, minimum Rs.149) ----
+      if (req.method === 'GET' && pathname === '/api/wallet') {
+        const auth = authenticate(req, res);
+        if (!auth) return;
+        return sendJson(res, 200, { ok: true, wallet: walletInfo(store.load(), String(auth.user.id)) });
+      }
+
+      if (req.method === 'POST' && pathname === '/api/wallet/deposit') {
+        const auth = authenticate(req, res);
+        if (!auth) return;
+        const body = await readBody(req);
+        const amountPaise = body.amountPaise != null
+          ? Math.round(Number(body.amountPaise))
+          : Math.round(Number(body.amountRupees) * 100);
+        const check = L.validateWalletDeposit(amountPaise);
+        if (!check.ok) {
+          return sendJson(res, 400, { ok: false, error: 'DEPOSIT_TOO_SMALL', message: check.message });
+        }
+        if (!exnPayReady(cfg.payment)) {
+          return sendJson(res, 501, { ok: false, error: 'PAYMENT_NOT_READY', message: 'Payment setup is pending. Please do not send payment yet.' });
+        }
+        const state = store.load();
+        const made = L.createDeposit(state, String(auth.user.id), amountPaise, {
+          id: 'WALLET-' + crypto.randomBytes(4).toString('hex').toUpperCase(),
+        });
+        store.save(made.state);
+        try {
+          const attached = await attachDepositPayment(made.state, made.deposit);
+          return sendJson(res, 201, {
+            ok: true, deposit: attached.deposit,
+            paymentUrl: attached.payment.paymentUrl,
+            chargedAmount: attached.payment.chargedAmount,
+            wallet: walletInfo(attached.state, String(auth.user.id)),
+          });
+        } catch (e) {
+          return sendJson(res, 201, {
+            ok: true, deposit: made.deposit,
+            paymentError: 'Payment page could not be created right now. Your deposit is saved — please tap Pay now in the Wallet tab to try again.',
+            wallet: walletInfo(made.state, String(auth.user.id)),
+          });
+        }
+      }
+
+      const depositPayMatch = pathname.match(/^\/api\/wallet\/deposits\/([^/]+)\/pay$/);
+      if (req.method === 'POST' && depositPayMatch) {
+        const auth = authenticate(req, res);
+        if (!auth) return;
+        if (!exnPayReady(cfg.payment)) {
+          return sendJson(res, 501, { ok: false, error: 'PAYMENT_NOT_READY', message: 'Payment setup is pending.' });
+        }
+        const state = store.load();
+        const deposit = (state.deposits || []).find((d) => d.id === depositPayMatch[1]);
+        if (!deposit || String(deposit.telegramUserId) !== String(auth.user.id)) {
+          return sendJson(res, 404, { ok: false, error: 'DEPOSIT_NOT_FOUND' });
+        }
+        if (deposit.status !== 'pending') {
+          return sendJson(res, 409, { ok: false, error: 'DEPOSIT_NOT_PENDING', message: 'This deposit is not waiting for payment.' });
+        }
+        try {
+          const attached = await attachDepositPayment(state, deposit);
+          return sendJson(res, 200, {
+            ok: true, deposit: attached.deposit,
+            paymentUrl: attached.payment.paymentUrl,
+            chargedAmount: attached.payment.chargedAmount,
+          });
+        } catch (e) {
+          return sendJson(res, 502, { ok: false, error: 'PAYMENT_PAGE_FAILED', message: 'Payment page could not be created right now. Please try again in a minute.' });
+        }
+      }
+
+      const depositStatusMatch = pathname.match(/^\/api\/wallet\/deposits\/([^/]+)\/status$/);
+      if (req.method === 'POST' && depositStatusMatch) {
+        const auth = authenticate(req, res);
+        if (!auth) return;
+        if (!exnPayReady(cfg.payment)) {
+          return sendJson(res, 501, { ok: false, error: 'PAYMENT_NOT_READY', message: 'Payment setup is pending.' });
+        }
+        const state = store.load();
+        const deposit = (state.deposits || []).find((d) => d.id === depositStatusMatch[1]);
+        if (!deposit || String(deposit.telegramUserId) !== String(auth.user.id)) {
+          return sendJson(res, 404, { ok: false, error: 'DEPOSIT_NOT_FOUND' });
+        }
+        try {
+          const verdict = await checkExnPayStatus(cfg.payment, deposit.id, fetchImpl);
+          const applied = applyDepositVerdict(state, deposit, verdict.txnStatus, verdict.utr);
+          return sendJson(res, 200, {
+            ok: true, deposit: applied.deposit, txnStatus: verdict.txnStatus,
+            wallet: walletInfo(applied.state, String(auth.user.id)),
+          });
+        } catch (e) {
+          return sendJson(res, 502, { ok: false, error: 'STATUS_CHECK_FAILED', message: 'Could not check deposit status right now. Please try again in a minute.' });
+        }
+      }
+
       // EXN Pay webhook: form POST, signature over RAW body. Reply 200 OK.
       if (req.method === 'POST' && pathname === '/api/exnpay/webhook') {
         const raw = await readRawBody(req);
@@ -334,6 +508,14 @@ function createHandler(options) {
           const amount = Number(form.get('amount'));
           const amountOk = !Number.isFinite(amount) || Math.abs(amount - order.payablePaise / 100) < 0.005;
           if (amountOk) applyPaymentVerdict(state, order, status, form.get('utr') || '');
+        } else if (status === 'SUCCESS' || status === 'FAILURE') {
+          // Wallet deposit webhook (order_id = WALLET-...): credit once.
+          const deposit = (state.deposits || []).find((d) => d.id === orderId);
+          if (deposit) {
+            const amount = Number(form.get('amount'));
+            const amountOk = !Number.isFinite(amount) || Math.abs(amount - deposit.amountPaise / 100) < 0.005;
+            if (amountOk) applyDepositVerdict(state, deposit, status, form.get('utr') || '');
+          }
         }
         res.writeHead(200, { 'content-type': 'text/plain' });
         return res.end('OK');

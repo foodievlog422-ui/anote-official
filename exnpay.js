@@ -36,11 +36,12 @@ async function postForm(url, fields, fetchImpl) {
 async function createExnPayOrder(paymentCfg, order, opts) {
   const o = opts || {};
   const base = (paymentCfg.baseUrl || 'https://exn-pay.onrender.com').replace(/\/+$/, '');
+  const amountPaise = order.payablePaise != null ? order.payablePaise : order.amountPaise;
   const fields = {
     user_token: paymentCfg.apiKey,
-    amount: (order.payablePaise / 100).toFixed(2),
+    amount: (amountPaise / 100).toFixed(2),
     order_id: order.id,
-    remark: 'ANOTE OFFICIAL ' + order.productName + ' ' + order.planLabel,
+    remark: order.remark || ('ANOTE OFFICIAL ' + order.productName + ' ' + order.planLabel),
   };
   if (o.publicUrl) {
     fields.webhook_url = o.publicUrl + '/api/exnpay/webhook';
@@ -54,7 +55,7 @@ async function createExnPayOrder(paymentCfg, order, opts) {
   return {
     provider: 'exnpay',
     paymentUrl: result.payment_url,
-    chargedAmount: Number(result.charged_amount != null ? result.charged_amount : order.payablePaise / 100),
+    chargedAmount: Number(result.charged_amount != null ? result.charged_amount : amountPaise / 100),
     gatewayOrderId: result.orderId || result.order_id || '',
     expiresAt: result.expires_at || '',
   };
