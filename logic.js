@@ -71,8 +71,10 @@
     { id:'bgmi-membership',category:'bgmi',name:'BGMI Membership',tag:'UC',note:'Prime / Prime Plus · Player ID delivery',buyable:true,gameOfferMin:true,deliveryLabel:'BGMI Player ID',deliveryPlaceholder:'Player ID',plans:[
       {id:'bgmi-prime',label:'Prime (1 Month)',pricePaise:8900},
       {id:'bgmi-prime-plus',label:'Prime Plus (1 Month)',pricePaise:44900}]},
-    { id:'amazon-pay',category:'giftcards',name:'Amazon Pay Gift Card',tag:'AP',note:'Gift card code delivery',buyable:false,plans:[]},
-    { id:'flipkart',category:'giftcards',name:'Flipkart Gift Card',tag:'FK',note:'Gift card code delivery',buyable:false,plans:[]},
+    { id:'amazon-pay',category:'giftcards',name:'Amazon Pay Gift Card',tag:'AP',note:'₹1,000 voucher — ₹300 on first purchase',buyable:true,gameOfferMin:true,deliveryLabel:'Email or Telegram username for voucher code delivery',deliveryPlaceholder:'Email or @username',plans:[
+      {id:'amazon-1000',label:'₹1,000 Gift Voucher',pricePaise:100000}]},
+    { id:'flipkart',category:'giftcards',name:'Flipkart Gift Card',tag:'FK',note:'₹1,000 voucher — ₹300 on first purchase',buyable:true,gameOfferMin:true,deliveryLabel:'Email or Telegram username for voucher code delivery',deliveryPlaceholder:'Email or @username',plans:[
+      {id:'flipkart-1000',label:'₹1,000 Gift Voucher',pricePaise:100000}]},
   ];
 
   // Owner flow 2026-12-20: customer pays directly per order (NO wallet

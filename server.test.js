@@ -51,7 +51,8 @@ test('health + catalog: demo mode, ANOTE OFFICIAL, payment disabled, unpriced st
     }
     for (const id of ['amazon-pay', 'flipkart']) {
       const p = cat.json.catalog.find((x) => x.id === id);
-      assert.equal(p.buyable, false, id); assert.equal(p.plans.length, 0, id);
+      assert.equal(p.buyable, true, id); assert.equal(p.plans.length, 1, id);
+      assert.equal(p.plans[0].pricePaise, 100000, id);
     }
   });
 });
@@ -128,7 +129,7 @@ test('order validation: missing delivery target + unknown/unpriced plan rejected
   await withServer(null, async (base) => {
     assert.equal((await api(base, 'POST', '/api/orders', { planId: 'premium-monthly' })).status, 400);
     assert.equal((await api(base, 'POST', '/api/orders',
-      { planId: 'amazon-pay', deliveryTarget: '12345' })).status, 400);
+      { planId: 'amazon-pay', deliveryTarget: 'a@b.com' })).status, 400);
     assert.equal((await api(base, 'POST', '/api/orders',
       { planId: 'nope', deliveryTarget: '@b' })).status, 400);
   });
@@ -622,4 +623,41 @@ test('unpaid order: not in admin, admin cannot mark paid/approve/deliver, custom
 test('bot /id replies numeric Telegram ID in English', () => {
   const r=buildBotReply({message:{chat:{id:9},from:{id:424242},text:'/id'}},{botName:'ANOTE OFFICIAL'});
   assert.ok(r.text.includes('Your Telegram ID is: 424242'));
+});
+
+test('Amazon/Flipkart voucher checkout Rs.300; code visible only after delivered', async () => {
+  const seed = { orders: [], wallets: { 'demo-user': 100000 }, deposits: [] };
+  await withServer({ seed }, async (base) => {
+    const made = await api(base, 'POST', '/api/orders', {
+      planId: 'amazon-1000', deliveryTarget: 'buyer@example.com', paymentMethod: 'wallet',
+    });
+    assert.equal(made.status, 201);
+    assert.equal(made.json.order.payablePaise, 30000);
+    assert.equal(made.json.order.discountPaise, 70000);
+    assert.equal(made.json.order.status, 'paid');
+    const id = made.json.order.id;
+    assert.equal((await api(base, 'POST', '/api/admin/orders/' + id + '/approve', {})).status, 200);
+    let mine = (await api(base, 'GET', '/api/orders')).json.orders.find((o) => o.id === id);
+    assert.equal(mine.deliveryNote, '');
+    assert.equal((await api(base, 'POST', '/api/admin/orders/' + id + '/status',
+      { status: 'delivered' })).status, 409);
+    const done = await api(base, 'POST', '/api/admin/orders/' + id + '/status',
+      { status: 'delivered', deliveryNote: 'Voucher code: TEST-CODE-1000' });
+    assert.equal(done.status, 200);
+    mine = (await api(base, 'GET', '/api/orders')).json.orders.find((o) => o.id === id);
+    assert.ok(mine.deliveryNote.includes('TEST-CODE-1000'));
+    // Repeat purchase (first used): Flipkart at normal Rs.1,000.
+    const repeat = await api(base, 'POST', '/api/orders', {
+      planId: 'flipkart-1000', deliveryTarget: '@buyer',
+    });
+    assert.equal(repeat.json.order.payablePaise, 100000);
+    assert.equal(repeat.json.order.discountPaise, 0);
+  });
+  await withServer(null, async (base) => {
+    const first = await api(base, 'POST', '/api/orders', {
+      planId: 'flipkart-1000', deliveryTarget: '@buyer',
+    });
+    assert.equal(first.json.order.payablePaise, 30000);
+    assert.equal(first.json.order.discountPaise, 70000);
+  });
 });

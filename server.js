@@ -138,13 +138,15 @@ function createHandler(options) {
     }
     return prices;
   }
-  function publicOrder(ord) {
-    // Orders hold no secrets. statusLabel is the exact customer wording;
-    // refundPending flags a rejected EXN-Pay-paid order awaiting the
-    // owner's manual refund (no refund API). Wallet-paid rejects refund
-    // to balance automatically, so they are never refundPending.
+  function publicOrder(ord, admin) {
+    // statusLabel is the exact customer wording; refundPending flags a
+    // rejected EXN-Pay-paid order awaiting the owner's manual refund (no
+    // refund API). Wallet-paid rejects refund to balance automatically.
+    // Delivery note may hold a gift voucher code: customer sees it only
+    // after Delivered; admin always sees it.
     return {
       ...ord,
+      deliveryNote: (admin || ord.status === 'delivered') ? (ord.deliveryNote || '') : '',
       statusLabel: L.statusLabel(ord.status),
       refundPending: ord.status === 'rejected' && ord.paymentMethod !== 'wallet',
       placed: ord.status !== 'pending_payment',
@@ -246,7 +248,7 @@ function createHandler(options) {
           orders: ownOrders(state, userId).map(publicOrder),
           admin: auth.isAdmin
             ? {
-                orders: state.orders.filter(o=>o.status!=='pending_payment').map(publicOrder),
+                orders: state.orders.filter(o=>o.status!=='pending_payment').map(o=>publicOrder(o,true)),
                 budget: L.budgetSummary(state, lcfg),
                 teamDestinationSet: Boolean(cfg.teamDestination),
               }
@@ -564,7 +566,7 @@ function createHandler(options) {
       if (req.method === 'GET' && pathname === '/api/admin/orders') {
         const auth = requireAdmin(req, res);
         if (!auth) return;
-        return sendJson(res, 200, { ok: true, orders: loadState().orders.filter(o=>o.status!=='pending_payment').map(publicOrder) });
+        return sendJson(res, 200, { ok: true, orders: loadState().orders.filter(o=>o.status!=='pending_payment').map(o=>publicOrder(o,true)) });
       }
 
       const forwardMatch = pathname.match(/^\/api\/admin\/orders\/([^/]+)\/forward$/);

@@ -84,11 +84,18 @@ test('normal discount is a config value (when owner decides, e.g. 10%)', () => {
   assert.equal(p.payablePaise, 28710); // ₹287.10
 });
 
-test('unpriced products are not buyable and have no invented price', () => {
-  for (const id of ['amazon-pay', 'flipkart']) {
-    const product = L.CATALOG.find((p) => p.id === id);
-    assert.equal(product.buyable, false, id);
-    assert.equal(product.plans.length, 0, id);
+test('Amazon/Flipkart Rs.1,000 voucher: Rs.300 first purchase, Rs.1,000 repeat', () => {
+  for (const planId of ['amazon-1000', 'flipkart-1000']) {
+    const first = L.draftOrder(L.createState(), planId, null, 'u1');
+    assert.equal(first.basePaise, 100000, planId);
+    assert.equal(first.discountPaise, 70000, planId);
+    assert.equal(first.payablePaise, 30000, planId);
+    assert.equal(first.firstPurchaseApplied, true, planId);
+    // Repeat: first purchase already consumed by a paid order.
+    const used = { orders: [{ id: 'X', telegramUserId: 'u1', firstPurchaseApplied: true, status: 'delivered', discountPaise: 70000 }] };
+    const repeat = L.draftOrder(used, planId, null, 'u1');
+    assert.equal(repeat.payablePaise, 100000, planId);
+    assert.equal(repeat.discountPaise, 0, planId);
   }
   assert.throws(() => L.draftOrder(L.createState(), 'no-such-plan'));
 });
