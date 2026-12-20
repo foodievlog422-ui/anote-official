@@ -9,20 +9,14 @@ verified badge anywhere in the UI or bot copy.
 Bot username created by owner in @BotFather: **@anoteofficialbot**.
 Token stays with the owner only.
 
-**Status: money collection OFF, test deploy blocked on Vercel permission.**
-2026-12-19: Vercel connector is connected (team `acme-f459`), but both
-`create_project` (anote-official) and first `create_deployment` returned
-403 "You don't have permission to create the project" — no project or
-deployment was created, no live URL exists yet. `vercel.json` rewrites
-(`/api/*`, `/tg/*` -> `api/index`) are ready, public demo admin defaults
-OFF on Vercel (`DEMO_ADMIN` unset), and the JSON store on Vercel is
-ephemeral (/tmp) — test only, real orders need a DB before launch.
-Next: owner creates an empty Vercel project named `anote-official` in his
-own phone browser (or grants project-create permission), then deployment
-to that existing project can be retried; owner then pastes `BOT_TOKEN`
-himself into project env (never chat), redeploy, `npm run setup-bot`,
-test `/start` on @anoteofficialbot.
-
+**Status: LIVE at https://anote-official.vercel.app** (Vercel team
+foodievlog422-3637, repo foodievlog422-ui/anote-official, auto-deploy on
+push to main). Bot @anoteofficialbot connected (webhook + commands +
+Store menu button). English-only premium multi-colour Mini App with
+opening animation. **Money collection still OFF** — EXN Pay integration
+is built and tested, it turns on only when the merchant API key env is
+set (see Payment). JSON store on Vercel is ephemeral (/tmp) — a real DB
+is still needed before real order volume.
 ## Run locally
 
 ```bash
@@ -80,55 +74,79 @@ the owner pastes it himself. It must never be sent in chat or committed.
   `ANOTE OFFICIAL`), `BOT_USERNAME`, `BOT_TOKEN`, `TG_WEBHOOK_SECRET`,
   `PUBLIC_URL`, `ADMIN_TELEGRAM_IDS`, `NORMAL_DISCOUNT_PERCENT` (default 0,
   owner not decided), `SPONSOR_BUDGET_PAISE` (default ₹35,000),
-  `PAYMENT_UPI_ID` / `PAYMENT_EXNPAY_LINK` / `PAYMENT_INSTRUCTIONS`
-  (**empty by default = payment collection disabled**),
+  `EXNPAY_API_KEY` / `EXNPAY_BASE_URL` (default
+  `https://exn-pay.onrender.com`) / `EXNPAY_WEBHOOK_SECRET`
+  (**no API key = payment collection disabled**; `TRANZUPI_API_KEY` /
+  `TRANZUPI_BASE_URL` / `TRANZUPI_WEBHOOK_SECRET` are accepted as aliases
+  — that is the naming the NexaBattle tournament app uses for the same
+  EXN Pay gateway), `PAYMENT_INSTRUCTIONS`,
   `TEAM_DESTINATION` (empty = copy-paste forward text only), `DATA_FILE`,
   `PORT`.
 
+## Payment — EXN Pay (NexaBattle payment API)
+
+Same gateway the NexaBattle tournament app uses. Flow:
+
+1. Checkout creates the ANOTE order (`pending_payment`, first-purchase
+   subsidy reserved), then `POST {EXNPAY_BASE_URL}/api/create-order`
+   (form: `user_token`, `amount` in rupees, `order_id` = ANOTE order id,
+   `webhook_url`, `redirect_url`). The Mini App opens
+   `result.payment_url` and tells the customer to pay the **exact
+   `charged_amount`** shown on the payment page (a few unique paise may
+   be added for auto-verification).
+2. If payment-page creation fails, the order stays `pending_payment`
+   with a clear error; **Pay now** in the Orders tab retries
+   (create-order is idempotent per order id).
+3. `POST /api/exnpay/webhook` receives the form verdict
+   (`status=SUCCESS|FAILURE`), verifies `x-exnpay-signature`
+   (HMAC-SHA256 `'<timestamp>.<raw body>'`, 5-minute window) when
+   `EXNPAY_WEBHOOK_SECRET` is set, checks the amount, and marks the
+   order `paid` (first purchase consumed) or `failed` (eligibility and
+   budget released). Idempotent on redelivery; replies `200 OK`.
+4. Fallback: **I have paid — check status** in Orders calls
+   `POST /api/orders/:id/payment-status`, which asks EXN Pay
+   `/api/check-order-status` and applies the same verdict.
+5. `paymentReady` (health/bootstrap) is true **only** when
+   `EXNPAY_API_KEY` (or `TRANZUPI_API_KEY`) is set. The key/secret are
+   server-side only and never sent to the Mini App.
+
+### Setup — Muse handles it, owner only tests
+
+Owner decision 2026-12-20: use the same EXN Pay system as the
+tournament app; he will not do setup steps himself. So Muse does the
+merchant/key setup in the browser afterwards: ensure an ANOTE merchant
+exists on EXN Pay (https://exn-pay.onrender.com) with an active plan,
+UPI + receipt Gmail set in its dashboard, then set `EXNPAY_API_KEY`,
+`EXNPAY_WEBHOOK_SECRET` and webhook URL
+`https://anote-official.vercel.app/api/exnpay/webhook` in the Vercel
+project env and redeploy. Keys never go in chat or git. Owner's only
+step: test a real small order end-to-end and confirm delivery.
+
 ## Tests
 
-27 tests pass (`npm test`): the original 16 logic tests (prices, 70%
-maths, budget 20 Annual = ₹33,586 / 21st gets no 70%, lifecycle, forward
-text, empty payment setup) plus 11 server tests (demo bootstrap + prices,
-API order lifecycle + delivery-note rule, failed/cancel release, order
-validation, initData valid/tampered/stale, Telegram-mode auth + per-user
-eligibility + admin restriction + budget auto-stop, webhook deferred
-without token, webhook replies + secret with injected fake fetch,
-setupBot refusal + fake-fetch setup calls, static brand/boundary checks).
-No test calls the real Telegram API.
+32 tests pass (`npm test`): logic tests (prices, 70% maths, budget,
+lifecycle, forward text, payment gating + key non-exposure) plus server
+tests (bootstrap/prices, order lifecycle, initData auth, Telegram
+webhook, static design checks) plus EXN Pay tests with injected fake
+fetch (checkout success/failure+retry, webhook signature valid/invalid
++ idempotent paid, status poll SUCCESS/FAILURE, no-key gating).
+No test calls the real Telegram or EXN Pay APIs.
 
-## Exact next owner step (bot token)
+## Pending before real launch
 
-This is the step where the owner will be asked for the bot — **token never
-goes in chat**:
-
-1. Owner opens **@BotFather** in Telegram, sends `/newbot`, sets the name
-   **ANOTE OFFICIAL**, then tries usernames in order:
-   `AnoteOfficialBot` → `AnoteOfficialStoreBot` → `AnoteStoreBot`
-   (whichever BotFather accepts; availability unknown until tried).
-2. Owner tells us only the **accepted username** (public, safe to share).
-3. After a deploy target exists, owner pastes the BotFather token
-   **himself** into that deployment's Environment Variables as `BOT_TOKEN`
-   (plus `PUBLIC_URL`, `ADMIN_TELEGRAM_IDS`, `TG_WEBHOOK_SECRET`) — or via
-   a Secure Vault card if that route is chosen. Never in chat, never in git.
-4. Redeploy, then run `node scripts/setup-bot.js` (or `npm run setup-bot`)
-   to set webhook + commands + Mini App menu button, and test `/start`.
-
-## Pending before any real launch
-
-1. Bot creation above (username + owner-pasted `BOT_TOKEN` in env).
-2. Deploy target (Vercel/Render) + real DB replacing the JSON store.
+1. EXN Pay merchant/key env setup by Muse (above) + owner test order.
+2. Real DB replacing the ephemeral JSON store.
 3. Price lists for Free Fire Diamonds, BGMI UC, Amazon Pay / Flipkart.
 4. Normal (non-first-purchase) discount %.
-5. Payment route (UPI ID / EXN Pay link) + how payment is verified before
-   an order is marked paid. Collection stays disabled until then.
-6. Supplier/fulfilment source per product + team destination for orders.
-7. Sponsor verification in writing (budget/settlement terms) — the ₹35,000
-   figure and sponsorship are owner-claimed, not verified.
+5. Supplier/fulfilment source per product + team destination for orders.
+6. Sponsor verification in writing (budget/settlement terms) — the
+   ₹35,000 figure and sponsorship are owner-claimed, not verified.
 
 ## Boundaries kept
 
-Sky blue + white only; no verified badge; no official-collaboration,
-affiliation or sponsorship claim anywhere ("OFFICIAL" is only part of the
-owner's brand name); no secret promo code; no invented prices or payment
-details; no public deploy; no real money collection.
+No verified badge / blue tick; no Telegram official-collaboration,
+affiliation or sponsorship claim anywhere ("OFFICIAL" is only part of
+the owner's brand name, shown as ANOTE OFFICIAL / OFFICIAL STORE); no
+secret promo code; no invented prices, supplier or payment details;
+money collection stays OFF until the EXN Pay key env is set and the
+owner confirms delivery on a test order.

@@ -175,10 +175,12 @@ test('team forward text contains id, product, amount, discount, customer, target
   }
 });
 
-test('payment setup is empty/disabled by default (no invented UPI)', () => {
+test('payment setup: OFF until EXN Pay API key env, key never exposed', () => {
   const setup = L.paymentSetup();
   assert.equal(setup.ready, false);
-  assert.equal(setup.upiId, '');
-  assert.equal(setup.exnPayLink, '');
-  assert.equal(L.paymentSetup({ upiId: 'owner@upi' }).ready, true);
+  assert.equal(setup.provider, null);
+  const ready = L.paymentSetup({ apiKey: 'ep_live_test' });
+  assert.equal(ready.ready, true);
+  assert.equal(ready.provider, 'exnpay');
+  assert.ok(!JSON.stringify(ready).includes('ep_live_test'), 'key must not leak to client');
 });

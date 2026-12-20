@@ -30,10 +30,16 @@ function loadConfig(env) {
     // Pricing config (logic.js defaults: first purchase 70%, budget Rs.35,000).
     normalDiscountPercent: intOr(e.NORMAL_DISCOUNT_PERCENT, 0), // owner not decided yet
     sponsorBudgetPaise: intOr(e.SPONSOR_BUDGET_PAISE, 3500000),
-    // Payment collection stays DISABLED until owner supplies real details.
+    // Payment via EXN Pay (NexaBattle payment API). Collection stays OFF
+    // until the owner pastes his merchant API key (ep_live_...) into the
+    // deployment env himself — never in chat, never in code/git.
     payment: {
-      upiId: (e.PAYMENT_UPI_ID || '').trim(),
-      exnPayLink: (e.PAYMENT_EXNPAY_LINK || '').trim(),
+      // EXNPAY_* primary; TRANZUPI_* accepted too — that is the env naming
+      // the NexaBattle tournament app uses for the same EXN Pay gateway,
+      // so the same values can be copied across deployments.
+      apiKey: (e.EXNPAY_API_KEY || e.TRANZUPI_API_KEY || '').trim(),
+      baseUrl: (e.EXNPAY_BASE_URL || e.TRANZUPI_BASE_URL || 'https://exn-pay.onrender.com').trim().replace(/\/+$/, ''),
+      webhookSecret: (e.EXNPAY_WEBHOOK_SECRET || e.TRANZUPI_WEBHOOK_SECRET || '').trim(),
       instructions: (e.PAYMENT_INSTRUCTIONS || '').trim(),
     },
     // Where forwarded orders go (e.g. team group link/handle). Pending owner.

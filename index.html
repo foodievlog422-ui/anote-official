@@ -610,6 +610,14 @@
     toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2600);
   }
   function go(v) { view = v; location.hash = v; render(); window.scrollTo(0, 0); }
+  function openPayment(url, chargedAmount) {
+    if (chargedAmount != null) {
+      toast('Pay exactly ₹' + Number(chargedAmount).toFixed(2) + ' on the payment page');
+    }
+    var tg = window.Telegram && window.Telegram.WebApp;
+    if (tg && tg.openLink) tg.openLink(url);
+    else window.open(url, '_blank');
+  }
   function delay(i) { return ' style="animation-delay:' + (i * 65) + 'ms"'; }
 
   function offerBanner() {
@@ -721,10 +729,8 @@
   function paymentBox() {
     var setup = serverMode && serverPayment ? serverPayment : L.paymentSetup();
     if (setup.ready) {
-      return '<div class="paybox">' + ICON.shield + '<div><b>Payment details</b><br>' +
-        (setup.upiId ? 'UPI ID: <b>' + esc(setup.upiId) + '</b><br>' : '') +
-        (setup.exnPayLink ? 'Pay link: <b>' + esc(setup.exnPayLink) + '</b><br>' : '') +
-        esc(setup.instructions || 'Your order will be marked Paid after payment.') + '</div></div>';
+      return '<div class="paybox">' + ICON.shield + '<div><b>Secure UPI payment by EXN Pay</b><br>' +
+        esc(setup.instructions || 'After confirming, the payment page will open. Pay the exact amount shown on the payment page — a few paise may be added for auto-verification. Your order is marked Paid automatically.') + '</div></div>';
     }
     return '<div class="paybox">' + ICON.alert + '<div><b>Payment setup is pending</b><br>' +
       'Please do not send payment yet. Your order will be created as Pending payment — ' +
@@ -782,6 +788,15 @@
           '<button class="btn small" data-status="delivered" data-id="' + esc(o.id) + '">Mark as Delivered</button>' +
           '<button class="btn ghost small" data-status="refunded" data-id="' + esc(o.id) + '">Refund</button>';
       }
+    } else if (o.status === 'pending_payment' && serverMode) {
+      var payReady = serverPayment && serverPayment.ready;
+      if (payReady) {
+        html += '<div class="note" style="margin-top:7px">Pay the exact amount shown on the payment page — a few paise may be added for auto-verification.</div>' +
+          '<button class="btn small" data-pay="' + esc(o.id) + '">Pay now</button>' +
+          '<button class="btn ghost small" data-checkpay="' + esc(o.id) + '">I have paid — check status</button>';
+      } else {
+        html += '<div class="note" style="margin-top:7px">Payment setup is pending — please do not send payment yet.</div>';
+      }
     } else if (o.status === 'delivered' && o.deliveryNote) {
       html += '<div class="note" style="margin-top:7px">Delivery: ' + esc(o.deliveryNote) + '</div>';
     }
@@ -838,7 +853,7 @@
       '<div class="box"><div class="v">' + L.formatINR(b.budgetPaise) + '</div><div class="k">TOTAL BUDGET</div></div>' +
       '<div class="box"><div class="v">' + L.formatINR(b.heldPaise) + '</div><div class="k">USE / RESERVE</div></div>' +
       '<div class="box"><div class="v">' + L.formatINR(b.remainingPaise) + '</div><div class="k">BAAKI BUDGET</div></div></div>' +
-      '<div class="paybox">' + ICON.alert + '<div><b>Payment setup:</b> ' + (setup.ready ? 'Ready' : 'Pending — UPI ID / EXN Pay link not added yet') +
+      '<div class="paybox">' + ICON.alert + '<div><b>Payment setup:</b> ' + (setup.ready ? 'Ready' : 'Pending — EXN Pay API key not added yet') +
       '<br><b>Team destination:</b> ' + (teamDestinationSet ? 'Set' : 'not added yet — copy the order text and send it yourself') + '.</div></div>' +
       '<div class="section-head"><h2>All orders</h2><span>' + allOrders().length + ' total</span></div>' +
       (allOrders().length
@@ -942,6 +957,28 @@
         }
       });
     });
+    document.querySelectorAll('[data-pay]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        var id = el.getAttribute('data-pay');
+        apiFetch('/api/orders/' + encodeURIComponent(id) + '/pay', { method: 'POST', body: '{}' })
+          .then(function (r) { openPayment(r.paymentUrl, r.chargedAmount); })
+          .catch(function (e) { toast(e.message); });
+      });
+    });
+    document.querySelectorAll('[data-checkpay]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        var id = el.getAttribute('data-checkpay');
+        apiFetch('/api/orders/' + encodeURIComponent(id) + '/payment-status', { method: 'POST', body: '{}' })
+          .then(function (r) {
+            return refreshBootstrap().then(function () {
+              render();
+              toast(r.txnStatus === 'SUCCESS' ? 'Payment confirmed — order Paid'
+                : r.txnStatus === 'FAILURE' ? 'Payment failed — please pay again'
+                : 'Payment not confirmed yet — wait a minute and check again');
+            });
+          }).catch(function (e) { toast(e.message); });
+      });
+    });
     document.querySelectorAll('[data-act]').forEach(function (el) {
       el.addEventListener('click', function () {
         var act = el.getAttribute('data-act');
@@ -959,8 +996,15 @@
               body: JSON.stringify({ planId: planId, customerTelegram: form.customerTelegram, deliveryTarget: form.deliveryTarget })
             }).then(function (r) {
               return refreshBootstrap().then(function () {
-                toast('Order created: ' + r.order.id + ' — Pending payment');
                 go('orders');
+                if (r.payment && r.payment.paymentUrl) {
+                  toast('Order created: ' + r.order.id);
+                  openPayment(r.payment.paymentUrl, r.payment.chargedAmount);
+                } else if (r.paymentError) {
+                  toast(r.paymentError);
+                } else {
+                  toast('Order created: ' + r.order.id + ' — Pending payment');
+                }
               });
             }).catch(function (e) { toast(e.message); });
             return;

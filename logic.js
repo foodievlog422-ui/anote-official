@@ -24,18 +24,22 @@
     sponsorBudgetPaise: 3500000, // Rs.35,000
   };
 
-  // Payment collection stays DISABLED until the owner supplies a real
-  // UPI ID / EXN Pay link. Never invent a value here.
+  // Payment collection stays DISABLED until the owner pastes his EXN Pay
+  // merchant API key into deployment env. Never invent a value here, and
+  // NEVER return the key/secret to the client — this shape is public.
   const PAYMENT_CONFIG = {
-    upiId: '',
-    exnPayLink: '',
+    apiKey: '',
     instructions: '',
   };
 
   function paymentSetup(config) {
     const cfg = Object.assign({}, PAYMENT_CONFIG, config || {});
-    const ready = Boolean((cfg.upiId && cfg.upiId.trim()) || (cfg.exnPayLink && cfg.exnPayLink.trim()));
-    return { ready, upiId: cfg.upiId || '', exnPayLink: cfg.exnPayLink || '', instructions: cfg.instructions || '' };
+    const ready = Boolean(cfg.apiKey && String(cfg.apiKey).trim());
+    return {
+      ready,
+      provider: ready ? 'exnpay' : null,
+      instructions: cfg.instructions || '',
+    };
   }
 
   // Only Telegram Premium prices are confirmed by the owner (2026-12-19

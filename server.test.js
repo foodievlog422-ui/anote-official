@@ -265,3 +265,134 @@ test('static Mini App: ANOTE OFFICIAL, rich multi-colour redesign, no badge/coll
   assert.ok(inline, 'inline script present');
   assert.doesNotThrow(() => new Function(inline[1]), 'inline script parses');
 });
+
+// ---- EXN Pay integration (injected fake fetch, no real gateway) ----
+const crypto = require('crypto');
+function exnPayConfig(extra) {
+  const cfg = loadConfig({});
+  cfg.payment = Object.assign({
+    apiKey: 'ep_live_test', baseUrl: 'https://exn-pay.example.invalid',
+    webhookSecret: 'whsec_test', instructions: '',
+  }, extra || {});
+  cfg.publicUrl = 'https://anote-official.vercel.app';
+  return cfg;
+}
+function exnPayFakeFetch(calls, behaviour) {
+  return async (url, opts) => {
+    const fields = Object.fromEntries(new URLSearchParams(opts.body));
+    calls.push({ url, fields });
+    const json = behaviour(url, fields);
+    return { ok: true, status: 200, json: async () => json };
+  };
+}
+
+test('EXN Pay checkout: order + payment_url + charged_amount, amount in rupees', async () => {
+  const calls = [];
+  const fakeFetch = exnPayFakeFetch(calls, () => ({
+    status: true, message: 'Order Created Successfully',
+    result: { orderId: 'EP123', payment_url: 'https://exn-pay.example.invalid/pay/EP123', amount: 95.70, charged_amount: 95.83 },
+  }));
+  await withServer({ config: exnPayConfig(), fetchImpl: fakeFetch }, async (base) => {
+    const health = await api(base, 'GET', '/api/health');
+    assert.equal(health.json.paymentReady, true);
+    const made = await api(base, 'POST', '/api/orders', {
+      planId: 'premium-monthly', customerTelegram: '@buyer', deliveryTarget: '@buyer',
+    });
+    assert.equal(made.status, 201);
+    assert.equal(made.json.order.status, 'pending_payment');
+    assert.equal(made.json.payment.paymentUrl, 'https://exn-pay.example.invalid/pay/EP123');
+    assert.equal(made.json.payment.chargedAmount, 95.83);
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].url.endsWith('/api/create-order'));
+    assert.equal(calls[0].fields.amount, '95.70');
+    assert.equal(calls[0].fields.order_id, made.json.order.id);
+    assert.equal(calls[0].fields.webhook_url, 'https://anote-official.vercel.app/api/exnpay/webhook');
+    assert.ok(!JSON.stringify(made.json).includes('ep_live_test'), 'key must not leak');
+  });
+});
+
+test('EXN Pay checkout failure: order saved pending, clear error, retry via /pay', async () => {
+  let fail = true;
+  const fakeFetch = exnPayFakeFetch([], () => (fail
+    ? { status: false, message: 'No active plan', result: null }
+    : { status: true, result: { payment_url: 'https://exn-pay.example.invalid/pay/EP9', charged_amount: 95.70 } }));
+  await withServer({ config: exnPayConfig(), fetchImpl: fakeFetch }, async (base) => {
+    const made = await api(base, 'POST', '/api/orders', {
+      planId: 'premium-monthly', customerTelegram: '@buyer', deliveryTarget: '@buyer',
+    });
+    assert.equal(made.status, 201);
+    assert.equal(made.json.order.status, 'pending_payment');
+    assert.ok(/could not be created/.test(made.json.paymentError));
+    fail = false;
+    const retry = await api(base, 'POST', '/api/orders/' + made.json.order.id + '/pay', {});
+    assert.equal(retry.status, 200);
+    assert.equal(retry.json.paymentUrl, 'https://exn-pay.example.invalid/pay/EP9');
+  });
+});
+
+test('EXN Pay webhook: valid signature marks paid once, bad signature rejected', async () => {
+  const fakeFetch = exnPayFakeFetch([], () => ({
+    status: true, result: { payment_url: 'https://exn-pay.example.invalid/pay/EP1', charged_amount: 719.70 },
+  }));
+  await withServer({ config: exnPayConfig(), fetchImpl: fakeFetch }, async (base) => {
+    const made = await api(base, 'POST', '/api/orders', {
+      planId: 'premium-annual', customerTelegram: '@buyer', deliveryTarget: '@buyer',
+    });
+    const id = made.json.order.id;
+    const raw = new URLSearchParams({
+      order_id: id, status: 'SUCCESS', amount: '719.70', utr: 'UTR123', customer_mobile: '',
+    }).toString();
+    const ts = String(Math.floor(Date.now() / 1000));
+    const sig = 'sha256=' + crypto.createHmac('sha256', 'whsec_test').update(ts + '.' + raw).digest('hex');
+    const bad = await fetch(base + '/api/exnpay/webhook', {
+      method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded',
+        'x-exnpay-timestamp': ts, 'x-exnpay-signature': 'sha256=deadbeef' }, body: raw,
+    });
+    assert.equal(bad.status, 401);
+    for (let i = 0; i < 2; i++) { // idempotent on redelivery
+      const ok = await fetch(base + '/api/exnpay/webhook', {
+        method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded',
+          'x-exnpay-timestamp': ts, 'x-exnpay-signature': sig }, body: raw,
+      });
+      assert.equal(ok.status, 200);
+      assert.equal(await ok.text(), 'OK');
+    }
+    const orders = await api(base, 'GET', '/api/orders');
+    assert.equal(orders.json.orders[0].status, 'paid');
+    assert.equal(orders.json.orders[0].payment.utr, 'UTR123');
+    const boot = await api(base, 'GET', '/api/bootstrap');
+    assert.equal(boot.json.firstPurchase.eligible, false, 'first purchase consumed on paid');
+  });
+});
+
+test('EXN Pay status poll: SUCCESS pays, FAILURE releases eligibility', async () => {
+  let verdict = 'PENDING';
+  const fakeFetch = exnPayFakeFetch([], (url) => (url.endsWith('/api/create-order')
+    ? { status: true, result: { payment_url: 'https://exn-pay.example.invalid/pay/EP2', charged_amount: 95.70 } }
+    : { status: 'COMPLETED', result: { txnStatus: verdict, amount: '95.70', utr: 'UTR9' } }));
+  await withServer({ config: exnPayConfig(), fetchImpl: fakeFetch }, async (base) => {
+    const made = await api(base, 'POST', '/api/orders', {
+      planId: 'premium-monthly', customerTelegram: '@buyer', deliveryTarget: '@buyer',
+    });
+    const id = made.json.order.id;
+    let r = await api(base, 'POST', '/api/orders/' + id + '/payment-status', {});
+    assert.equal(r.json.txnStatus, 'PENDING');
+    assert.equal(r.json.order.status, 'pending_payment');
+    verdict = 'FAILURE';
+    r = await api(base, 'POST', '/api/orders/' + id + '/payment-status', {});
+    assert.equal(r.json.order.status, 'failed');
+    const boot = await api(base, 'GET', '/api/bootstrap');
+    assert.equal(boot.json.firstPurchase.eligible, true, 'failed payment keeps eligibility');
+  });
+});
+
+test('payment gating: no API key -> paymentReady false, /pay 501', async () => {
+  await withServer(null, async (base) => {
+    const made = await api(base, 'POST', '/api/orders', {
+      planId: 'premium-monthly', customerTelegram: '@buyer', deliveryTarget: '@buyer',
+    });
+    assert.equal(made.json.payment.ready, false);
+    const pay = await api(base, 'POST', '/api/orders/' + made.json.order.id + '/pay', {});
+    assert.equal(pay.status, 501);
+  });
+});

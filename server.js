@@ -17,6 +17,7 @@ const L = require('./logic.js');
 const { loadConfig } = require('./config.js');
 const { createJsonFileStore } = require('./store.js');
 const { verifyInitData, buildBotReply, telegramApi, setupBot } = require('./telegram.js');
+const { exnPayReady, createExnPayOrder, checkExnPayStatus, verifyExnPayWebhook } = require('./exnpay.js');
 
 const DEMO_USER = { id: 'demo-user', first_name: 'Demo', username: 'demo_user', demo: true };
 const STATIC = {
@@ -47,7 +48,7 @@ function createHandler(options) {
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
     res.end(body);
   }
-  function readBody(req) {
+  function readRawBody(req) {
     return new Promise((resolve, reject) => {
       const chunks = [];
       let size = 0;
@@ -56,13 +57,41 @@ function createHandler(options) {
         if (size > 64 * 1024) { reject(new Error('body too large')); req.destroy(); return; }
         chunks.push(ch);
       });
-      req.on('end', () => {
-        const raw = Buffer.concat(chunks).toString('utf8');
-        if (!raw) return resolve({});
-        try { resolve(JSON.parse(raw)); } catch (e) { reject(new Error('invalid JSON body')); }
-      });
+      req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
       req.on('error', reject);
     });
+  }
+  async function readBody(req) {
+    const raw = await readRawBody(req);
+    if (!raw) return {};
+    try { return JSON.parse(raw); } catch (e) { throw new Error('invalid JSON body'); }
+  }
+
+  // Attach EXN Pay payment page to a pending order. On failure the order
+  // stays pending_payment (budget reserve holds) and the caller surfaces a
+  // clear English error; the customer can retry from the Orders tab.
+  async function attachPayment(state, order) {
+    const payment = await createExnPayOrder(cfg.payment, order, {
+      fetchImpl, publicUrl: cfg.publicUrl || 'https://anote-official.vercel.app',
+    });
+    const orders = state.orders.map((x) => (x.id === order.id ? { ...x, payment } : x));
+    const next = { ...state, orders };
+    store.save(next);
+    return { state: next, order: orders.find((x) => x.id === order.id), payment };
+  }
+
+  // Apply a final EXN Pay verdict to a pending order (idempotent).
+  function applyPaymentVerdict(state, order, txnStatus, utr) {
+    if (order.status !== 'pending_payment') return { state, order, changed: false };
+    const target = txnStatus === 'SUCCESS' ? 'paid' : txnStatus === 'FAILURE' ? 'failed' : null;
+    if (!target) return { state, order, changed: false };
+    const result = L.setOrderStatus(state, order.id, target);
+    const orders = result.state.orders.map((x) => (x.id === order.id
+      ? { ...x, payment: { ...(x.payment || {}), provider: 'exnpay', txnStatus, utr: utr || (x.payment && x.payment.utr) || '' } }
+      : x));
+    const next = { ...result.state, orders };
+    store.save(next);
+    return { state: next, order: orders.find((x) => x.id === order.id), changed: true };
   }
 
   // Returns { user, isAdmin } or sends an error response and returns null.
@@ -210,11 +239,99 @@ function createHandler(options) {
           return sendJson(res, 400, { ok: false, error: 'ORDER_REJECTED', message: e.message });
         }
         store.save(made.state);
-        return sendJson(res, 201, {
-          ok: true,
-          order: made.order,
-          payment: L.paymentSetup(cfg.payment),
-        });
+        const setup = L.paymentSetup(cfg.payment);
+        if (!setup.ready) {
+          return sendJson(res, 201, { ok: true, order: made.order, payment: setup });
+        }
+        try {
+          const attached = await attachPayment(made.state, made.order);
+          return sendJson(res, 201, {
+            ok: true,
+            order: attached.order,
+            payment: { ...setup, paymentUrl: attached.payment.paymentUrl, chargedAmount: attached.payment.chargedAmount },
+          });
+        } catch (e) {
+          // Order + budget reserve stay; customer retries from Orders tab.
+          return sendJson(res, 201, {
+            ok: true,
+            order: made.order,
+            payment: setup,
+            paymentError: 'Payment page could not be created right now. Your order is saved — please tap Pay now in the Orders tab to try again.',
+          });
+        }
+      }
+
+      // (Re)create the EXN Pay payment page for a pending order.
+      const payMatch = pathname.match(/^\/api\/orders\/([^/]+)\/pay$/);
+      if (req.method === 'POST' && payMatch) {
+        const auth = authenticate(req, res);
+        if (!auth) return;
+        if (!exnPayReady(cfg.payment)) {
+          return sendJson(res, 501, { ok: false, error: 'PAYMENT_NOT_READY', message: 'Payment setup is pending. Please do not send payment yet.' });
+        }
+        const state = store.load();
+        const order = state.orders.find((x) => x.id === payMatch[1]);
+        if (!order || String(order.telegramUserId) !== String(auth.user.id)) {
+          return sendJson(res, 404, { ok: false, error: 'ORDER_NOT_FOUND' });
+        }
+        if (order.status !== 'pending_payment') {
+          return sendJson(res, 409, { ok: false, error: 'ORDER_NOT_PENDING', message: 'This order is not waiting for payment.' });
+        }
+        try {
+          const attached = await attachPayment(state, order);
+          return sendJson(res, 200, {
+            ok: true, order: attached.order,
+            paymentUrl: attached.payment.paymentUrl,
+            chargedAmount: attached.payment.chargedAmount,
+          });
+        } catch (e) {
+          return sendJson(res, 502, { ok: false, error: 'PAYMENT_PAGE_FAILED', message: 'Payment page could not be created right now. Please try again in a minute.' });
+        }
+      }
+
+      // Fallback status poll (webhook is primary): ask EXN Pay directly.
+      const payStatusMatch = pathname.match(/^\/api\/orders\/([^/]+)\/payment-status$/);
+      if (req.method === 'POST' && payStatusMatch) {
+        const auth = authenticate(req, res);
+        if (!auth) return;
+        if (!exnPayReady(cfg.payment)) {
+          return sendJson(res, 501, { ok: false, error: 'PAYMENT_NOT_READY', message: 'Payment setup is pending.' });
+        }
+        const state = store.load();
+        const order = state.orders.find((x) => x.id === payStatusMatch[1]);
+        if (!order || String(order.telegramUserId) !== String(auth.user.id)) {
+          return sendJson(res, 404, { ok: false, error: 'ORDER_NOT_FOUND' });
+        }
+        try {
+          const verdict = await checkExnPayStatus(cfg.payment, order.id, fetchImpl);
+          const applied = applyPaymentVerdict(state, order, verdict.txnStatus, verdict.utr);
+          return sendJson(res, 200, { ok: true, order: applied.order, txnStatus: verdict.txnStatus });
+        } catch (e) {
+          return sendJson(res, 502, { ok: false, error: 'STATUS_CHECK_FAILED', message: 'Could not check payment status right now. Please try again in a minute.' });
+        }
+      }
+
+      // EXN Pay webhook: form POST, signature over RAW body. Reply 200 OK.
+      if (req.method === 'POST' && pathname === '/api/exnpay/webhook') {
+        const raw = await readRawBody(req);
+        const verdict = verifyExnPayWebhook(cfg.payment, req.headers, raw);
+        if (!verdict.ok) {
+          res.writeHead(401, { 'content-type': 'text/plain' });
+          return res.end('BAD SIGNATURE');
+        }
+        const form = new URLSearchParams(raw);
+        const orderId = form.get('order_id') || '';
+        const status = String(form.get('status') || '').toUpperCase();
+        const state = store.load();
+        const order = state.orders.find((x) => x.id === orderId);
+        if (order && (status === 'SUCCESS' || status === 'FAILURE')) {
+          // Amount guard: webhook amount is the base order amount in rupees.
+          const amount = Number(form.get('amount'));
+          const amountOk = !Number.isFinite(amount) || Math.abs(amount - order.payablePaise / 100) < 0.005;
+          if (amountOk) applyPaymentVerdict(state, order, status, form.get('utr') || '');
+        }
+        res.writeHead(200, { 'content-type': 'text/plain' });
+        return res.end('OK');
       }
 
       const cancelMatch = pathname.match(/^\/api\/orders\/([^/]+)\/cancel$/);
