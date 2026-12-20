@@ -63,13 +63,13 @@ test('health + catalog: demo mode, ANOTE OFFICIAL, payment disabled, unpriced st
   });
 });
 
-test('bootstrap demo: demo user clearly marked, server prices 369 / 719.70, budget Rs.35,000', async () => {
+test('bootstrap demo: demo user clearly marked, server prices 429 / 719.70, budget Rs.35,000', async () => {
   await withServer(null, async (base) => {
     const b = await api(base, 'GET', '/api/bootstrap');
     assert.equal(b.status, 200);
     assert.equal(b.json.mode, 'demo');
     assert.equal(b.json.user.demo, true);
-    assert.equal(b.json.prices['premium-half-yearly'].payablePaise, 36900);
+    assert.equal(b.json.prices['premium-half-yearly'].payablePaise, 42900);
     assert.equal(b.json.prices['premium-annual'].payablePaise, 71970);
     assert.equal(b.json.firstPurchase.eligible, true);
     assert.equal(b.json.admin.budget.budgetPaise, 3500000);
@@ -122,12 +122,12 @@ test('failed payment releases budget + eligibility (server-side)', async () => {
     const failed = await api(base, 'POST', '/api/admin/orders/' + id + '/status', { status: 'failed' });
     assert.equal(failed.json.budget.heldPaise, 0);
     const retry = await api(base, 'POST', '/api/orders', { planId: 'premium-half-yearly', deliveryTarget: '@b' });
-    assert.equal(retry.json.order.payablePaise, 36900);
+    assert.equal(retry.json.order.payablePaise, 42900);
     // Customer cancel also releases.
     const cancelled = await api(base, 'POST', '/api/orders/' + retry.json.order.id + '/cancel', {});
     assert.equal(cancelled.status, 200);
     const again = await api(base, 'POST', '/api/orders', { planId: 'premium-half-yearly', deliveryTarget: '@b' });
-    assert.equal(again.json.order.payablePaise, 36900);
+    assert.equal(again.json.order.payablePaise, 42900);
   });
 });
 
@@ -187,12 +187,12 @@ test('telegram mode: auth required, per-user eligibility, admin restricted, budg
     assert.equal(o1.json.order.telegramUserId, '111');
 
     // Budget left Rs.920.70 < Yearly subsidy: user 222 gets NO 70% on Yearly,
-    // but Half Yearly subsidy (Rs.830.50) still fits. Eligibility is per-user.
+    // but Half Yearly subsidy (Rs.770.50) still fits. Eligibility is per-user.
     const b222 = await api(base, 'GET', '/api/bootstrap', null, h222);
     assert.equal(b222.json.prices['premium-annual'].firstPurchaseApplied, false);
     assert.equal(b222.json.prices['premium-annual'].offerReason, 'budget_exhausted');
     assert.equal(b222.json.prices['premium-annual'].payablePaise, 239900);
-    assert.equal(b222.json.prices['premium-half-yearly'].payablePaise, 36900);
+    assert.equal(b222.json.prices['premium-half-yearly'].payablePaise, 42900);
     // User 222 cannot see user 111's orders.
     assert.equal((await api(base, 'GET', '/api/orders', null, h222)).json.orders.length, 0);
     assert.equal((await api(base, 'GET', '/api/orders', null, h111)).json.orders.length, 1);
@@ -315,7 +315,7 @@ test('EXN Pay checkout: order + payment_url + charged_amount, amount in rupees',
   const calls = [];
   const fakeFetch = exnPayFakeFetch(calls, () => ({
     status: true, message: 'Order Created Successfully',
-    result: { orderId: 'EP123', payment_url: 'https://exn-pay.example.invalid/pay/EP123', amount: 369, charged_amount: 369.13 },
+    result: { orderId: 'EP123', payment_url: 'https://exn-pay.example.invalid/pay/EP123', amount: 429, charged_amount: 429.13 },
   }));
   await withServer({ config: exnPayConfig(), fetchImpl: fakeFetch }, async (base) => {
     const health = await api(base, 'GET', '/api/health');
@@ -326,10 +326,10 @@ test('EXN Pay checkout: order + payment_url + charged_amount, amount in rupees',
     assert.equal(made.status, 201);
     assert.equal(made.json.order.status, 'pending_payment');
     assert.equal(made.json.payment.paymentUrl, 'https://exn-pay.example.invalid/pay/EP123');
-    assert.equal(made.json.payment.chargedAmount, 369.13);
+    assert.equal(made.json.payment.chargedAmount, 429.13);
     assert.equal(calls.length, 1);
     assert.ok(calls[0].url.endsWith('/api/create-order'));
-    assert.equal(calls[0].fields.amount, '369.00');
+    assert.equal(calls[0].fields.amount, '429.00');
     assert.equal(calls[0].fields.order_id, made.json.order.id);
     assert.equal(calls[0].fields.webhook_url, 'https://anote-official.vercel.app/api/exnpay/webhook');
     assert.ok(!JSON.stringify(made.json).includes('ep_live_test'), 'key must not leak');
@@ -340,7 +340,7 @@ test('EXN Pay checkout failure: order saved pending, clear error, retry via /pay
   let fail = true;
   const fakeFetch = exnPayFakeFetch([], () => (fail
     ? { status: false, message: 'No active plan', result: null }
-    : { status: true, result: { payment_url: 'https://exn-pay.example.invalid/pay/EP9', charged_amount: 369 } }));
+    : { status: true, result: { payment_url: 'https://exn-pay.example.invalid/pay/EP9', charged_amount: 429 } }));
   await withServer({ config: exnPayConfig(), fetchImpl: fakeFetch }, async (base) => {
     const made = await api(base, 'POST', '/api/orders', {
       planId: 'premium-half-yearly', customerTelegram: '@buyer', deliveryTarget: '@buyer',
@@ -393,8 +393,8 @@ test('EXN Pay webhook: valid signature marks paid once, bad signature rejected',
 test('EXN Pay status poll: SUCCESS pays, FAILURE releases eligibility', async () => {
   let verdict = 'PENDING';
   const fakeFetch = exnPayFakeFetch([], (url) => (url.endsWith('/api/create-order')
-    ? { status: true, result: { payment_url: 'https://exn-pay.example.invalid/pay/EP2', charged_amount: 369 } }
-    : { status: 'COMPLETED', result: { txnStatus: verdict, amount: '369.00', utr: 'UTR9' } }));
+    ? { status: true, result: { payment_url: 'https://exn-pay.example.invalid/pay/EP2', charged_amount: 429 } }
+    : { status: 'COMPLETED', result: { txnStatus: verdict, amount: '429.00', utr: 'UTR9' } }));
   await withServer({ config: exnPayConfig(), fetchImpl: fakeFetch }, async (base) => {
     const made = await api(base, 'POST', '/api/orders', {
       planId: 'premium-half-yearly', customerTelegram: '@buyer', deliveryTarget: '@buyer',
@@ -549,7 +549,7 @@ test('minimum order Rs.369 via API: small pack blocked, voucher clamped', async 
     assert.equal(small.json.message,
       'Minimum order amount is ₹369 — please choose a bigger pack');
     const boot = await api(base, 'GET', '/api/bootstrap');
-    assert.equal(boot.json.prices['premium-half-yearly'].payablePaise, 36900);
+    assert.equal(boot.json.prices['premium-half-yearly'].payablePaise, 42900);
     assert.equal(boot.json.prices['ff-100'].belowOrderMinimum, true);
     const voucher = await api(base, 'POST', '/api/orders', {
       planId: 'amazon-1000', deliveryTarget: 'buyer@example.com',
@@ -616,7 +616,7 @@ test('wallet checkout: pay with wallet deducts; insufficient creates no order; d
     assert.equal(poor.json.shortfallPaise, 71970);
     assert.equal((await api(base, 'GET', '/api/orders')).json.orders.length, 0, 'no order created');
 
-    // Deposit 499 and credit via poll, then wallet-pay half yearly 369.
+    // Deposit 499 and credit via poll, then wallet-pay half yearly 429.
     const dep = await api(base, 'POST', '/api/wallet/deposit', { amountRupees: 499 });
     await api(base, 'POST', '/api/wallet/deposits/' + dep.json.deposit.id + '/status', {});
     const made = await api(base, 'POST', '/api/orders', {
@@ -626,7 +626,7 @@ test('wallet checkout: pay with wallet deducts; insufficient creates no order; d
     assert.equal(made.json.order.status, 'paid');
     assert.equal(made.json.order.paymentMethod, 'wallet');
     assert.equal(made.json.order.statusLabel, 'Paid — awaiting approval');
-    assert.equal(made.json.wallet.balancePaise, 49900 - 36900);
+    assert.equal(made.json.wallet.balancePaise, 49900 - 42900);
 
     // Direct EXN Pay still available for the next order.
     const direct = await api(base, 'POST', '/api/orders', {
@@ -667,7 +667,7 @@ test('reject wallet-paid order: balance auto-refunded, refundPending false; EXN 
       planId: 'premium-half-yearly', deliveryTarget: '@buyer',
     });
     await signedWebhook(base, {
-      order_id: direct.json.order.id, status: 'SUCCESS', amount: '369.00', utr: 'UTRD', customer_mobile: '',
+      order_id: direct.json.order.id, status: 'SUCCESS', amount: '429.00', utr: 'UTRD', customer_mobile: '',
     });
     const orders = (await api(base, 'GET', '/api/orders')).json.orders;
     assert.equal(orders.find((o) => o.id === direct.json.order.id).paymentMethod, 'exnpay');

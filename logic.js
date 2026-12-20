@@ -61,7 +61,7 @@
   // BGMI UC/Prime — sources in README. Premium owner-confirmed.
   const CATALOG = [
     { id:'tg-premium',category:'telegram',name:'Telegram Premium',tag:'TG',note:'Gift delivery to your username',buyable:true,deliveryLabel:'Delivery target — username to receive Premium',deliveryPlaceholder:'@username',plans:[
-      {id:'premium-half-yearly',label:'Half Yearly',period:'6 months',pricePaise:119950,fixedFirstPurchasePayablePaise:36900},
+      {id:'premium-half-yearly',label:'Half Yearly',period:'6 months',pricePaise:119950,fixedFirstPurchasePayablePaise:42900},
       {id:'premium-annual',label:'Yearly',period:'year',pricePaise:239900}]},
     { id:'ff-diamonds',category:'freefire',name:'Free Fire Diamonds',tag:'FF',note:'UID top-up · All servers',buyable:true,gameOfferMin:true,deliveryLabel:'Free Fire UID + server (e.g. 123456789 · India)',deliveryPlaceholder:'UID · Server',plans:[
       {id:'ff-100',label:'100 Diamonds',pricePaise:8000},{id:'ff-310',label:'310 Diamonds',pricePaise:25000},
@@ -133,7 +133,7 @@
     const percent = typeof percentOverride === 'number' ? percentOverride
       : eligible ? cfg.firstPurchaseDiscountPercent : cfg.normalDiscountPercent;
     // Owner 2026-12-20: Half Yearly Premium first-purchase price is fixed
-    // Rs.369 for everyone (not the 70% maths of Rs.359.85).
+    // Rs.429 for everyone (owner 2026-12-20, was Rs.369).
     if (typeof percentOverride !== 'number' && eligible &&
         typeof plan.fixedFirstPurchasePayablePaise === 'number') {
       const payablePaise = plan.fixedFirstPurchasePayablePaise;
@@ -275,8 +275,8 @@
     if (!found.product.buyable) {
       throw new Error('draftOrder: product is not buyable yet: ' + found.product.id);
     }
-    // Half Yearly fixed Rs.369 first-purchase price comes before the
-    // special offer, so buying it at Rs.369 does not consume the
+    // Half Yearly fixed Rs.429 first-purchase price comes before the
+    // special offer, so buying it at Rs.429 does not consume the
     // customer's 85% / Yearly Rs.649 deal.
     if (typeof found.plan.fixedFirstPurchasePayablePaise === 'number') {
       const firstOffer = canApplyFirstPurchase(state, found.plan, config, userId, found.product);
@@ -285,7 +285,7 @@
           planId: found.plan.id, productId: found.product.id,
           productName: found.product.name, planLabel: found.plan.label,
           period: found.plan.period,
-          offerReason: 'ok', offerMessage: 'First purchase price ₹369',
+          offerReason: 'ok', offerMessage: 'First purchase price ₹429',
           gameOfferMin: Boolean(found.product.gameOfferMin),
         }, priceFor(found.plan, true, config));
       }

@@ -60,7 +60,7 @@ the owner pastes it himself. It must never be sent in chat or committed.
   `POST /api/orders/:id/pay-wallet`.
 - **Server-side enforcement** (`logic.js`, same code as UI + tests):
   first-purchase 70% OFF pre-applied **once per Telegram user id**
-  (Half Yearly ₹1,199.50 → **₹369 fixed first-purchase price for everyone**, Yearly ₹2,399 → ₹719.70/year; Monthly plan removed 2026-12-20, Half Yearly = half of Yearly), ₹35,000 sponsor
+  (Half Yearly ₹1,199.50 → **₹429 fixed first-purchase price for everyone**, Yearly ₹2,399 → ₹719.70/year; Monthly plan removed 2026-12-20, Half Yearly = half of Yearly), ₹35,000 sponsor
   budget tracker with auto-stop, order lifecycle
   `pending_payment → paid → approved → delivered` (owner delivers within
   7 days of approval; delivery note required) or `paid → rejected`
@@ -216,7 +216,7 @@ Owner rule interpretation: Free Fire / BGMI top-up + membership first-purchase
 70% OFF applies only when payable AFTER discount is at least ₹199
 (minimum purchase ₹199). Smaller packs sell at normal price with a clear
 message to choose a bigger pack. Telegram Premium offer unchanged
-(₹369 / ₹719.70). **Universal minimum order amount ₹369** (owner 2026-12-20): no order payable below ₹369 for any user/order — discounted prices clamp up to ₹369 (Amazon/Flipkart ₹1,000 voucher first purchase is ₹369, not ₹300; special 85% never below ₹369; Yearly ₹649 special stays), and packs whose normal price is below ₹369 are blocked with "Minimum order amount is ₹369 — please choose a bigger pack". Wallet deposit minimum stays ₹149.
+(₹429 / ₹719.70). **Universal minimum order amount ₹369** (owner 2026-12-20): no order payable below ₹369 for any user/order — discounted prices clamp up to ₹369 (Amazon/Flipkart ₹1,000 voucher first purchase is ₹369, not ₹300; special 85% never below ₹369; Yearly ₹649 special stays), and packs whose normal price is below ₹369 are blocked with "Minimum order amount is ₹369 — please choose a bigger pack". Wallet deposit minimum stays ₹149.
 
 | Product | Plans (list price) |
 |---|---|
