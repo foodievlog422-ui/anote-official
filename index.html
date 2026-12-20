@@ -859,7 +859,8 @@
       (serverMode ? (serverUser && serverUser.demo ? 'Server demo mode — real Telegram login after bot setup' : 'Signed in with Telegram') : 'Telegram sign-in will work once the bot is live') + '</div>' +
       '<div class="offer-line">' + ICON.spark + '<span>First purchase 70% OFF: ' +
       (offer.ok ? 'Available' : offer.reason === 'already_used' ? 'Already used' : 'Budget finished') + '</span></div>' +
-      '<div class="note" style="margin-top:11px">Total orders: <b style="color:var(--text)">' + myOrders().length + '</b></div></article>' +
+      '<div class="note" style="margin-top:11px">Total orders: <b style="color:var(--text)">' + myOrders().length + '</b></div>' +
+      (serverUser && serverUser.id ? '<div class="note" style="margin-top:6px">Telegram ID: <b style="color:var(--text)">' + esc(serverUser.id) + '</b></div>' : '') + '</article>' +
       (serverMode ? '' : '<button class="btn ghost" data-act="reset">Reset demo data on this device</button>') +
       '<div class="note" style="margin-top:10px">' +
       (serverMode ? 'Orders are saved on the server.' : 'Prototype mode — data is saved only in the browser on this device, not on the server.') + '</div>';
