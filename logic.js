@@ -29,8 +29,15 @@
     // AFTER discount >= Rs.199 (minimum purchase). Premium unchanged.
     gameOfferMinPayablePaise: 19900,
     pendingPaymentExpiryMs: 30*60*1000,
+    // Owner 2026-12-20 universal rule: no order payable below Rs.369,
+    // any user, any order number, after any discount. Discounted prices
+    // clamp UP to Rs.369; packs whose normal price is below Rs.369 are
+    // blocked (never silently charged Rs.369 for a small pack).
+    minOrderPayablePaise: 36900,
   };
   const MIN_WALLET_DEPOSIT_PAISE = CONFIG.minWalletDepositPaise;
+  const MIN_ORDER_PAYABLE_PAISE = CONFIG.minOrderPayablePaise;
+  const MIN_ORDER_MESSAGE = 'Minimum order amount is ₹369 — please choose a bigger pack';
 
   // Payment collection stays DISABLED until the owner pastes his EXN Pay
   // merchant API key into deployment env. Never invent a value here, and
@@ -54,7 +61,7 @@
   // BGMI UC/Prime — sources in README. Premium owner-confirmed.
   const CATALOG = [
     { id:'tg-premium',category:'telegram',name:'Telegram Premium',tag:'TG',note:'Gift delivery to your username',buyable:true,deliveryLabel:'Delivery target — username to receive Premium',deliveryPlaceholder:'@username',plans:[
-      {id:'premium-half-yearly',label:'Half Yearly',period:'6 months',pricePaise:119950},
+      {id:'premium-half-yearly',label:'Half Yearly',period:'6 months',pricePaise:119950,fixedFirstPurchasePayablePaise:36900},
       {id:'premium-annual',label:'Yearly',period:'year',pricePaise:239900}]},
     { id:'ff-diamonds',category:'freefire',name:'Free Fire Diamonds',tag:'FF',note:'UID top-up · All servers',buyable:true,gameOfferMin:true,deliveryLabel:'Free Fire UID + server (e.g. 123456789 · India)',deliveryPlaceholder:'UID · Server',plans:[
       {id:'ff-100',label:'100 Diamonds',pricePaise:8000},{id:'ff-310',label:'310 Diamonds',pricePaise:25000},
@@ -71,9 +78,9 @@
     { id:'bgmi-membership',category:'bgmi',name:'BGMI Membership',tag:'UC',note:'Prime / Prime Plus · Player ID delivery',buyable:true,gameOfferMin:true,deliveryLabel:'BGMI Player ID',deliveryPlaceholder:'Player ID',plans:[
       {id:'bgmi-prime',label:'Prime (1 Month)',pricePaise:8900},
       {id:'bgmi-prime-plus',label:'Prime Plus (1 Month)',pricePaise:44900}]},
-    { id:'amazon-pay',category:'giftcards',name:'Amazon Pay Gift Card',tag:'AP',note:'₹1,000 voucher — ₹300 on first purchase',buyable:true,gameOfferMin:true,deliveryLabel:'Email or Telegram username for voucher code delivery',deliveryPlaceholder:'Email or @username',plans:[
+    { id:'amazon-pay',category:'giftcards',name:'Amazon Pay Gift Card',tag:'AP',note:'₹1,000 voucher — ₹369 on first purchase',buyable:true,gameOfferMin:true,deliveryLabel:'Email or Telegram username for voucher code delivery',deliveryPlaceholder:'Email or @username',plans:[
       {id:'amazon-1000',label:'₹1,000 Gift Voucher',pricePaise:100000}]},
-    { id:'flipkart',category:'giftcards',name:'Flipkart Gift Card',tag:'FK',note:'₹1,000 voucher — ₹300 on first purchase',buyable:true,gameOfferMin:true,deliveryLabel:'Email or Telegram username for voucher code delivery',deliveryPlaceholder:'Email or @username',plans:[
+    { id:'flipkart',category:'giftcards',name:'Flipkart Gift Card',tag:'FK',note:'₹1,000 voucher — ₹369 on first purchase',buyable:true,gameOfferMin:true,deliveryLabel:'Email or Telegram username for voucher code delivery',deliveryPlaceholder:'Email or @username',plans:[
       {id:'flipkart-1000',label:'₹1,000 Gift Voucher',pricePaise:100000}]},
   ];
 
@@ -125,6 +132,22 @@
     }
     const percent = typeof percentOverride === 'number' ? percentOverride
       : eligible ? cfg.firstPurchaseDiscountPercent : cfg.normalDiscountPercent;
+    // Owner 2026-12-20: Half Yearly Premium first-purchase price is fixed
+    // Rs.369 for everyone (not the 70% maths of Rs.359.85).
+    if (typeof percentOverride !== 'number' && eligible &&
+        typeof plan.fixedFirstPurchasePayablePaise === 'number') {
+      const payablePaise = plan.fixedFirstPurchasePayablePaise;
+      const discountPaise = plan.pricePaise - payablePaise;
+      return {
+        basePaise: plan.pricePaise,
+        discountPercent: Math.round((discountPaise / plan.pricePaise) * 100),
+        discountPaise,
+        payablePaise,
+        firstPurchaseApplied: true,
+        specialOfferApplied: false,
+        fixedFirstPurchasePrice: true,
+      };
+    }
     const discountPaise = Math.round((plan.pricePaise * percent) / 100);
     return {
       basePaise: plan.pricePaise,
@@ -236,18 +259,36 @@
           message:'70% OFF needs a minimum purchase of ₹199 after discount. This pack is too small for the offer — please choose a bigger pack.' };
       }
     }
-    const subsidy = priceFor(plan, true, config).discountPaise;
+    const rawPrice = priceFor(plan, true, config);
+    const subsidy = rawPrice.payablePaise < cfg0.minOrderPayablePaise &&
+        plan.pricePaise >= cfg0.minOrderPayablePaise
+      ? plan.pricePaise - cfg0.minOrderPayablePaise : rawPrice.discountPaise;
     if (budgetSummary(state, config).remainingPaise < subsidy) {
       return { ok: false, reason: 'budget_exhausted', subsidyPaise: subsidy };
     }
     return { ok: true, reason: 'ok', subsidyPaise: subsidy };
   }
 
-  function draftOrder(state, planId, config, userId) {
+  function draftOrderRaw(state, planId, config, userId) {
     const found = findPlan(planId);
     if (!found) throw new Error('draftOrder: unknown plan ' + planId);
     if (!found.product.buyable) {
       throw new Error('draftOrder: product is not buyable yet: ' + found.product.id);
+    }
+    // Half Yearly fixed Rs.369 first-purchase price comes before the
+    // special offer, so buying it at Rs.369 does not consume the
+    // customer's 85% / Yearly Rs.649 deal.
+    if (typeof found.plan.fixedFirstPurchasePayablePaise === 'number') {
+      const firstOffer = canApplyFirstPurchase(state, found.plan, config, userId, found.product);
+      if (firstOffer.ok) {
+        return Object.assign({
+          planId: found.plan.id, productId: found.product.id,
+          productName: found.product.name, planLabel: found.plan.label,
+          period: found.plan.period,
+          offerReason: 'ok', offerMessage: 'First purchase price ₹369',
+          gameOfferMin: Boolean(found.product.gameOfferMin),
+        }, priceFor(found.plan, true, config));
+      }
     }
     // Special offer (85% apology) overrides first-purchase 70% and the
     // Rs.199 game minimum; budget reserve = its discount amount.
@@ -276,14 +317,26 @@
           };
         }
       }
-      const specialPrice = priceFor(found.plan, false, config, special.percent);
+      let specialPrice = priceFor(found.plan, false, config, special.percent);
+      // Nothing goes below Rs.369, even on the 85% special offer
+      // (owner 2026-12-20 universal minimum order amount).
+      if (found.plan.pricePaise >= CONFIG.minOrderPayablePaise &&
+          specialPrice.payablePaise < CONFIG.minOrderPayablePaise) {
+        const payablePaise = CONFIG.minOrderPayablePaise;
+        const discountPaise = found.plan.pricePaise - payablePaise;
+        specialPrice = Object.assign({}, specialPrice, {
+          payablePaise, discountPaise,
+          discountPercent: Math.round((discountPaise / found.plan.pricePaise) * 100),
+          fixedFirstPurchasePrice: true,
+        });
+      }
       if (budgetSummary(state, config).remainingPaise >= specialPrice.discountPaise) {
         return Object.assign({
           planId: found.plan.id, productId: found.product.id,
           productName: found.product.name, planLabel: found.plan.label,
           period: found.plan.period,
           offerReason: 'special_offer',
-          offerMessage: special.percent + '% OFF special offer applied',
+          offerMessage: specialPrice.fixedFirstPurchasePrice ? 'Minimum order amount ₹369 applied' : special.percent + '% OFF special offer applied',
           gameOfferMin: Boolean(found.product.gameOfferMin),
         }, specialPrice, { specialOfferApplied: true, firstPurchaseApplied: false });
       }
@@ -302,6 +355,35 @@
       },
       price
     );
+  }
+
+  // Universal minimum payable Rs.369 on every order (owner 2026-12-20):
+  // a discounted price below Rs.369 clamps up to Rs.369; a pack whose
+  // normal price is below Rs.369 is blocked with a clear message instead
+  // of silently charging Rs.369 for it. Wallet deposits are not orders
+  // and keep their own Rs.149 minimum.
+  function draftOrder(state, planId, config, userId) {
+    const draft = draftOrderRaw(state, planId, config, userId);
+    const minPaise = (config && config.minOrderPayablePaise) || MIN_ORDER_PAYABLE_PAISE;
+    if (draft.payablePaise >= minPaise) return draft;
+    if (draft.basePaise < minPaise) {
+      return Object.assign({}, draft, {
+        belowOrderMinimum: true,
+        minOrderPayablePaise: minPaise,
+        offerReason: 'below_order_minimum',
+        offerMessage: MIN_ORDER_MESSAGE,
+      });
+    }
+    const discountPaise = draft.basePaise - minPaise;
+    return Object.assign({}, draft, {
+      payablePaise: minPaise,
+      discountPaise,
+      discountPercent: Math.round((discountPaise / draft.basePaise) * 100),
+      minimumPayableApplied: true,
+      minOrderPayablePaise: minPaise,
+      offerMessage: draft.offerMessage && draft.offerReason === 'special_offer'
+        ? draft.offerMessage : 'Minimum order amount ₹369 applied',
+    });
   }
 
   // Preserve wallets/deposits through every order transition.
@@ -379,6 +461,11 @@
     const c = customer || {};
     const m = meta || {};
     const draft = draftOrder(state, planId, config, c.telegramUserId);
+    if (draft.belowOrderMinimum) {
+      const err = new Error(MIN_ORDER_MESSAGE);
+      err.code = 'BELOW_ORDER_MINIMUM';
+      throw err;
+    }
     const order = Object.assign({}, draft, {
       id: m.id || 'GS-' + Date.now().toString(36).toUpperCase(),
       status: 'pending_payment',
@@ -681,7 +768,8 @@
   }
 
   return {
-    CONFIG, MIN_WALLET_DEPOSIT_PAISE, PAYMENT_CONFIG, CATALOG,
+    CONFIG, MIN_WALLET_DEPOSIT_PAISE, MIN_ORDER_PAYABLE_PAISE,
+    MIN_ORDER_MESSAGE, PAYMENT_CONFIG, CATALOG,
     ORDER_STATUSES, STATUS_LABEL, statusLabel,
     paymentSetup, findPlan, priceFor, createState,
     isFirstPurchaseEligible, budgetSummary, canApplyFirstPurchase,

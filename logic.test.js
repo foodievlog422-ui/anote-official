@@ -17,13 +17,13 @@ test('Premium plans: Half Yearly Rs.1,199.50 (half of Yearly), Yearly Rs.2,399, 
   assert.deepEqual(premium.plans.map((p) => p.label), ['Half Yearly', 'Yearly']);
 });
 
-test('first purchase 70% OFF: 1199.50 -> 359.85, saving 839.65', () => {
+test('Half Yearly first purchase fixed Rs.369 for everyone, saving 830.50', () => {
   const p = L.priceFor(halfYearly, true);
-  assert.equal(p.discountPercent, 70);
-  assert.equal(p.payablePaise, 35985);
-  assert.equal(p.discountPaise, 83965);
-  assert.equal(L.formatINR(p.payablePaise), '₹359.85');
-  assert.equal(L.formatINR(p.discountPaise), '₹839.65');
+  assert.equal(p.payablePaise, 36900);
+  assert.equal(p.fixedFirstPurchasePrice, true);
+  assert.equal(p.discountPaise, 83050);
+  assert.equal(L.formatINR(p.payablePaise), '₹369.00');
+  assert.equal(L.formatINR(p.discountPaise), '₹830.50');
   assert.equal(p.firstPurchaseApplied, true);
 });
 
@@ -40,7 +40,7 @@ test('first purchase 70% OFF: Yearly 2399 -> 719.70/year, saving 1,679.30', () =
 test('second order gets NO 70% (normal discount default 0 = full price)', () => {
   let state = L.createState();
   const first = L.draftOrder(state, 'premium-half-yearly');
-  assert.equal(first.payablePaise, 35985);
+  assert.equal(first.payablePaise, 36900);
   state = L.applyOrderOutcome(state, first, 'success').state;
   assert.equal(state.firstPurchaseUsed, true);
   assert.equal(L.isFirstPurchaseEligible(state), false);
@@ -66,7 +66,7 @@ test('cancelled payment keeps first-purchase eligibility', () => {
   let state = L.createState();
   state = L.applyOrderOutcome(state, L.draftOrder(state, 'premium-half-yearly'), 'cancelled').state;
   assert.equal(L.isFirstPurchaseEligible(state), true);
-  assert.equal(L.draftOrder(state, 'premium-half-yearly').payablePaise, 35985);
+  assert.equal(L.draftOrder(state, 'premium-half-yearly').payablePaise, 36900);
 });
 
 test('orders are recorded with status; input state is not mutated', () => {
@@ -80,7 +80,7 @@ test('orders are recorded with status; input state is not mutated', () => {
   assert.equal(state.orders.length, 0);
   assert.equal(next.orders.length, 1);
   assert.equal(order.status, 'paid');
-  assert.equal(order.payablePaise, 35985);
+  assert.equal(order.payablePaise, 36900);
 });
 
 test('normal discount is a config value (when owner decides, e.g. 10%)', () => {
@@ -89,12 +89,12 @@ test('normal discount is a config value (when owner decides, e.g. 10%)', () => {
   assert.equal(p.payablePaise, 107955); // ₹1,079.55
 });
 
-test('Amazon/Flipkart Rs.1,000 voucher: Rs.300 first purchase, Rs.1,000 repeat', () => {
+test('Amazon/Flipkart Rs.1,000 voucher: Rs.369 first purchase (minimum), Rs.1,000 repeat', () => {
   for (const planId of ['amazon-1000', 'flipkart-1000']) {
     const first = L.draftOrder(L.createState(), planId, null, 'u1');
     assert.equal(first.basePaise, 100000, planId);
-    assert.equal(first.discountPaise, 70000, planId);
-    assert.equal(first.payablePaise, 30000, planId);
+    assert.equal(first.discountPaise, 63100, planId);
+    assert.equal(first.payablePaise, 36900, planId);
     assert.equal(first.firstPurchaseApplied, true, planId);
     // Repeat: first purchase already consumed by a paid order.
     const used = { orders: [{ id: 'X', telegramUserId: 'u1', firstPurchaseApplied: true, status: 'delivered', discountPaise: 70000 }] };
@@ -125,8 +125,8 @@ test('budget: 20 Yearly subsidies = Rs.33,586; 21st Annual gets NO 70%', () => {
   assert.equal(draft21.firstPurchaseApplied, false);
   assert.equal(draft21.offerReason, 'budget_exhausted');
   assert.equal(draft21.payablePaise, 239900); // full price, no 70%
-  // ...while a Half Yearly subsidy (Rs.839.65) still fits the remainder.
-  assert.equal(L.draftOrder(L.createState(), 'premium-half-yearly', cfg).payablePaise, 35985);
+  // ...while a Half Yearly subsidy (Rs.830.50) still fits the remainder.
+  assert.equal(L.draftOrder(L.createState(), 'premium-half-yearly', cfg).payablePaise, 36900);
 });
 
 test('budget auto-stop in draftOrder when remaining cannot cover subsidy', () => {
@@ -138,7 +138,7 @@ test('budget auto-stop in draftOrder when remaining cannot cover subsidy', () =>
   assert.equal(annualDraft.payablePaise, 239900);
   const halfYearlyDraft = L.draftOrder(L.createState(), 'premium-half-yearly', cfg);
   assert.equal(halfYearlyDraft.firstPurchaseApplied, true);
-  assert.equal(halfYearlyDraft.payablePaise, 35985);
+  assert.equal(halfYearlyDraft.payablePaise, 36900);
 });
 
 test('pending order reserves budget; failed payment releases it + eligibility', () => {
@@ -180,7 +180,7 @@ test('order lifecycle: pending -> paid -> approved -> delivered (note required)'
 test('refunded order releases budget subsidy', () => {
   let { state } = L.createOrder(L.createState(), 'premium-half-yearly', {}, { id: 'GS-R1' });
   state = L.setOrderStatus(state, 'GS-R1', 'paid').state;
-  assert.equal(L.budgetSummary(state).heldPaise, 83965);
+  assert.equal(L.budgetSummary(state).heldPaise, 83050);
   state = L.setOrderStatus(state, 'GS-R1', 'refunded').state;
   assert.equal(L.budgetSummary(state).heldPaise, 0);
   assert.equal(L.isFirstPurchaseEligible(state), true);
@@ -209,14 +209,14 @@ test('rejected paid order releases budget + first-purchase eligibility', () => {
   let { state } = L.createOrder(L.createState(), 'premium-half-yearly',
     { customerTelegram: '@buyer', deliveryTarget: '@buyer' }, { id: 'GS-RJ1' });
   state = L.setOrderStatus(state, 'GS-RJ1', 'paid').state;
-  assert.equal(L.budgetSummary(state).heldPaise, 83965);
+  assert.equal(L.budgetSummary(state).heldPaise, 83050);
   assert.equal(L.isFirstPurchaseEligible(state), false);
   state = L.setOrderStatus(state, 'GS-RJ1', 'rejected').state;
   assert.equal(L.statusLabel('rejected'), 'Rejected');
   assert.equal(L.budgetSummary(state).heldPaise, 0);
   assert.equal(L.isFirstPurchaseEligible(state), true);
   assert.equal(state.firstPurchaseUsed, false);
-  assert.equal(L.draftOrder(state, 'premium-half-yearly').payablePaise, 35985);
+  assert.equal(L.draftOrder(state, 'premium-half-yearly').payablePaise, 36900);
   // Idempotent reject; cannot approve a rejected order; refund can follow.
   assert.equal(L.setOrderStatus(state, 'GS-RJ1', 'rejected').order.status, 'rejected');
   assert.throws(() => L.setOrderStatus(state, 'GS-RJ1', 'approved'), /not allowed/);
@@ -227,7 +227,7 @@ test('approved order keeps budget + eligibility consumed', () => {
   let { state } = L.createOrder(L.createState(), 'premium-half-yearly', {}, { id: 'GS-AP1' });
   state = L.setOrderStatus(state, 'GS-AP1', 'paid').state;
   state = L.setOrderStatus(state, 'GS-AP1', 'approved').state;
-  assert.equal(L.budgetSummary(state).heldPaise, 83965);
+  assert.equal(L.budgetSummary(state).heldPaise, 83050);
   assert.equal(L.isFirstPurchaseEligible(state), false);
   assert.equal(state.firstPurchaseUsed, true);
 });
@@ -314,11 +314,11 @@ test('wallet pay: deducts balance, order paid; insufficient rejected', () => {
   const paid = L.payOrderWithWallet(made.state, 'GS-W1', '111');
   assert.equal(paid.order.status, 'paid');
   assert.equal(paid.order.paymentMethod, 'wallet');
-  assert.equal(paid.balancePaise, 49900 - 35985);
-  assert.equal(L.walletBalancePaise(paid.state, '111'), 13915);
+  assert.equal(paid.balancePaise, 49900 - 36900);
+  assert.equal(L.walletBalancePaise(paid.state, '111'), 13000);
   // Wallet survives later order transitions.
   const approved = L.setOrderStatus(paid.state, 'GS-W1', 'approved');
-  assert.equal(L.walletBalancePaise(approved.state, '111'), 13915);
+  assert.equal(L.walletBalancePaise(approved.state, '111'), 13000);
 
   const poor = L.createOrder(L.createState(), 'premium-annual',
     { telegramUserId: '333', deliveryTarget: '@buyer' }, { id: 'GS-W2' });
@@ -332,7 +332,7 @@ test('rejecting wallet-paid order refunds balance automatically once', () => {
   const made = L.createOrder(state, 'premium-half-yearly',
     { telegramUserId: '111', deliveryTarget: '@buyer' }, { id: 'GS-W3' });
   state = L.payOrderWithWallet(made.state, 'GS-W3', '111').state;
-  assert.equal(L.walletBalancePaise(state, '111'), 13915);
+  assert.equal(L.walletBalancePaise(state, '111'), 13000);
   const rejected = L.setOrderStatus(state, 'GS-W3', 'rejected');
   assert.equal(rejected.order.walletRefunded, true);
   assert.equal(L.walletBalancePaise(rejected.state, '111'), 49900);
@@ -348,12 +348,12 @@ test('FF/BGMI 70% only when payable after discount >= Rs.199; Premium unchanged'
   const s = L.createState();
   assert.equal(L.draftOrder(s,'ff-520').offerReason,'below_minimum');
   assert.equal(L.draftOrder(s,'ff-520').payablePaise,40000);
-  assert.equal(L.draftOrder(s,'ff-1060').payablePaise,24000);
-  assert.equal(L.draftOrder(s,'ff-monthly').payablePaise,23970);
+  assert.equal(L.draftOrder(s,'ff-1060').payablePaise,36900);
+  assert.equal(L.draftOrder(s,'ff-monthly').payablePaise,36900);
   assert.equal(L.draftOrder(s,'bgmi-360').offerReason,'below_minimum');
-  assert.equal(L.draftOrder(s,'bgmi-720').payablePaise,22500);
+  assert.equal(L.draftOrder(s,'bgmi-720').payablePaise,36900);
   assert.equal(L.draftOrder(s,'bgmi-prime-plus').offerReason,'below_minimum');
-  assert.equal(L.draftOrder(s,'premium-half-yearly').payablePaise,35985);
+  assert.equal(L.draftOrder(s,'premium-half-yearly').payablePaise,36900);
 });
 test('unpaid checkout expires 30m, releases budget+eligibility, cannot approve/deliver', () => {
   const made=L.createOrder(L.createState(),'premium-half-yearly',{telegramUserId:'u1',deliveryTarget:'@x'},{at:'2026-12-20T00:00:00Z'});
@@ -382,38 +382,37 @@ test('apology grant: +Rs.20 credit, 85% special offer, idempotent', () => {
 test('special offer 85% overrides 70%, any product, min Rs.199 waived', () => {
   let state = L.applyApologyGrant(L.createState(), 'u1').state;
   const half = L.draftOrder(state, 'premium-half-yearly', null, 'u1');
-  assert.equal(half.discountPercent, 85);
-  assert.equal(half.payablePaise, 17992);
-  assert.equal(half.specialOfferApplied, true);
-  assert.equal(half.firstPurchaseApplied, false);
-  assert.equal(half.offerMessage, '85% OFF special offer applied');
+  assert.equal(half.payablePaise, 36900, 'Half Yearly Rs.369 even for special customer');
+  assert.equal(half.specialOfferApplied, false, 'fixed Rs.369 does not consume special offer');
+  assert.equal(half.firstPurchaseApplied, true);
   const small = L.draftOrder(state, 'ff-100', null, 'u1');
-  assert.equal(small.payablePaise, 1200, 'small pack gets 85%, no Rs.199 minimum');
+  assert.equal(small.belowOrderMinimum, true, 'small pack blocked by Rs.369 minimum');
   const other = L.draftOrder(state, 'premium-half-yearly', null, 'u2');
-  assert.equal(other.discountPercent, 70, 'other users keep first-purchase 70%');
+  assert.equal(other.payablePaise, 36900, 'everyone sees Half Yearly Rs.369');
 });
 
 test('special offer consumed on paid, restored on reject/failed', () => {
   let state = L.applyApologyGrant(L.createState(), 'u1').state;
-  let made = L.createOrder(state, 'premium-half-yearly',
+  let made = L.createOrder(state, 'premium-annual',
     { telegramUserId: 'u1', deliveryTarget: '@x' }, { id: 'GS-SO1' });
+  assert.equal(made.order.payablePaise, 36900, '85% Yearly clamped to Rs.369 minimum');
   state = made.state;
   assert.equal(L.specialOfferFor(state, 'u1'), null, 'pending order reserves offer');
   assert.equal(L.budgetSummary(state).heldPaise, made.order.discountPaise);
   state = L.setOrderStatus(state, 'GS-SO1', 'paid').state;
   assert.equal(state.specialOffers.u1.used, true, 'consumed on paid');
-  assert.equal(L.draftOrder(state, 'premium-half-yearly', null, 'u1').discountPercent, 70);
+  assert.equal(L.draftOrder(state, 'premium-annual', null, 'u1').payablePaise, 71970);
   state = L.setOrderStatus(state, 'GS-SO1', 'rejected').state;
   assert.equal(state.specialOffers.u1.used, false, 'rejected restores offer');
-  assert.equal(L.draftOrder(state, 'premium-half-yearly', null, 'u1').discountPercent, 85);
+  assert.equal(L.draftOrder(state, 'premium-annual', null, 'u1').payablePaise, 36900);
   assert.equal(L.budgetSummary(state).heldPaise, 0, 'budget reserve released');
-  made = L.createOrder(state, 'premium-half-yearly',
+  made = L.createOrder(state, 'premium-annual',
     { telegramUserId: 'u1', deliveryTarget: '@x' }, { id: 'GS-SO2' });
   state = L.setOrderStatus(made.state, 'GS-SO2', 'failed').state;
   assert.equal(state.specialOffers.u1.used, false, 'failed payment keeps offer');
 });
 
-test('yearly Rs.649 fixed price for special customer only, 85% elsewhere', () => {
+test('yearly Rs.649 fixed price for special customer only, Half Yearly Rs.369', () => {
   let state = L.applyApologyGrant(L.createState(), '8478999026').state;
   const g1 = L.applyYearly649Grant(state, '8478999026');
   assert.equal(g1.changed, true);
@@ -426,8 +425,8 @@ test('yearly Rs.649 fixed price for special customer only, 85% elsewhere', () =>
   assert.equal(yearly.specialFixedPrice, true);
   assert.equal(yearly.offerMessage, '₹649 special price for you');
   const half = L.draftOrder(state, 'premium-half-yearly', null, '8478999026');
-  assert.equal(half.discountPercent, 85, 'other plans keep 85% offer');
-  assert.equal(half.payablePaise, 17992);
+  assert.equal(half.payablePaise, 36900, 'Half Yearly Rs.369 for special customer too');
+  assert.equal(half.specialOfferApplied, false);
   const other = L.draftOrder(state, 'premium-annual', null, 'someone-else');
   assert.equal(other.payablePaise, 71970, 'normal user Yearly first-purchase Rs.719.70');
   assert.equal(other.specialFixedPrice, undefined);
@@ -458,4 +457,34 @@ test('owner copy grant is messages-only and idempotent', () => {
   assert.equal(g2.changed, false, 'repeat call does nothing');
   assert.equal(g2.grant.message1Sent, true);
   assert.equal(g2.grant.message2Sent, true);
+});
+
+test('universal minimum payable Rs.369: all products, first/repeat/special', () => {
+  const first = L.createState();
+  const special = L.applyYearly649Grant(
+    L.applyApologyGrant(L.createState(), 'sp').state, 'sp').state;
+  for (const product of L.CATALOG) {
+    for (const plan of product.plans) {
+      for (const [state, uid] of [[first, 'new-user'], [special, 'sp']]) {
+        const d = L.draftOrder(state, plan.id, null, uid);
+        assert.ok(d.belowOrderMinimum || d.payablePaise >= 36900,
+          plan.id + ' payable ' + d.payablePaise + ' below Rs.369');
+        if (plan.pricePaise < 36900) assert.equal(d.belowOrderMinimum, true, plan.id);
+      }
+    }
+  }
+  // Repeat order (first purchase used): still never below Rs.369.
+  let repeat = L.createOrder(L.createState(), 'premium-annual',
+    { telegramUserId: 'r1', deliveryTarget: '@x' }, { id: 'GS-MIN1' }).state;
+  repeat = L.setOrderStatus(repeat, 'GS-MIN1', 'paid').state;
+  assert.equal(L.draftOrder(repeat, 'amazon-1000', null, 'r1').payablePaise, 100000);
+  assert.equal(L.draftOrder(repeat, 'ff-100', null, 'r1').belowOrderMinimum, true);
+  // Blocked checkout throws the exact English message, creates nothing.
+  assert.throws(
+    () => L.createOrder(L.createState(), 'ff-100',
+      { telegramUserId: 'r1', deliveryTarget: '123' }, { id: 'GS-MIN2' }),
+    (e) => e.code === 'BELOW_ORDER_MINIMUM' &&
+      e.message === 'Minimum order amount is ₹369 — please choose a bigger pack');
+  // Wallet deposit minimum stays Rs.149 (deposit is not an order).
+  assert.equal(L.validateWalletDeposit(14900).ok, true);
 });

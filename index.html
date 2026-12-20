@@ -697,11 +697,12 @@
     var meta = META[p.id] || { tile: 'tg', icon: 'gift', accent: '#14b8a6' };
     var body;
     if (p.buyable) {
-      var cheapest = p.plans.slice().sort(function(a,b){return a.pricePaise-b.pricePaise;})[0];
-      var draft = draftFor(cheapest.id);
+      var draft = p.plans.map(function(pl){return draftFor(pl.id);})
+        .filter(function(d){return !d.belowOrderMinimum;})
+        .sort(function(a,b){return a.payablePaise-b.payablePaise;})[0] || draftFor(p.plans[0].id);
       body = '<div class="price">' + L.formatINR(draft.payablePaise) + ' onwards' +
         ((draft.firstPurchaseApplied || draft.specialOfferApplied) ? ' <s>' + L.formatINR(draft.basePaise) + '</s>' : '') + '</div>' +
-        (p.gameOfferMin && !draft.specialOfferApplied ? '<div class="note">70% OFF on first purchase when payable is ₹199 or more after discount.</div>' : draft.specialOfferApplied ? '<div class="note">85% OFF special offer applied.</div>' : '') +
+        '<div class="note">Minimum order amount is ₹369.</div>' +
         '<button class="btn" data-open-product="' + p.id + '">Buy</button>';
     } else {
       body = '<div><span class="soon">Price coming soon</span></div>' +
@@ -714,7 +715,7 @@
 
   function howItWorks() {
     return '<section class="steps rise"' + delay(6) + '><h3>How ordering works</h3>' +
-      '<div class="step"><div class="n">1</div><div><b>Choose a product</b><span>Pick a plan — your discount is already applied.</span></div></div>' +
+      '<div class="step"><div class="n">1</div><div><b>Choose a product</b><span>Pick a plan — your discount is already applied. Minimum order amount is ₹369.</span></div></div>' +
       '<div class="step"><div class="n">2</div><div><b>Pay directly for your order</b><span>No wallet top-up needed — pay on the secure EXN Pay page, or use wallet balance if you have added money (minimum deposit ₹149).</span></div></div>' +
       '<div class="step"><div class="n">3</div><div><b>Approval, then delivery</b><span>Approved orders are delivered within 7 days. Track status in Orders.</span></div></div></section>';
   }
@@ -755,10 +756,12 @@
       '<div class="name">' + esc(plan.label) +
       (plan.period === 'year' ? '<span class="best">BEST VALUE</span>' : '') + '</div>' +
       '<div class="note"><s>' + L.formatINR(draft.basePaise) + (plan.period ? '/' + plan.period : '') + '</s> normal price</div>' +
-      (draft.discountPaise > 0
+      (draft.belowOrderMinimum
+        ? '<div class="note" style="color:#fca5a5">Minimum order amount is ₹369 — please choose a bigger pack</div>'
+        : draft.discountPaise > 0
         ? '<div class="save">You save ' + L.formatINR(draft.discountPaise) +
-          (draft.specialFixedPrice ? ' (₹649 special price for you)' : draft.specialOfferApplied ? ' (85% OFF special offer applied)' : draft.firstPurchaseApplied ? ' (first purchase 70% OFF)' : '') + '</div>'
-        : draft.offerReason === 'below_minimum' ? '<div class="note" style="color:#fca5a5">70% OFF needs minimum ₹199 payable after discount — this pack is too small, choose a bigger pack.</div>' : '<div class="note">Normal price</div>') +
+          (draft.specialFixedPrice ? ' (₹649 special price for you)' : draft.specialOfferApplied ? ' (85% OFF special offer applied)' : draft.fixedFirstPurchasePrice ? ' (first purchase price)' : draft.firstPurchaseApplied ? ' (first purchase 70% OFF)' : '') + '</div>'
+        : draft.offerReason === 'below_minimum' ? '<div class="note" style="color:#fca5a5">This pack is too small for the 70% OFF offer — choose a bigger pack.</div>' : '<div class="note">Normal price</div>') +
       '</div></div><div><div class="amt">' + L.formatINR(draft.payablePaise) + (plan.period ? '<span style="font-size:12px;color:var(--muted);font-weight:800">/' + plan.period + '</span>' : '') + '</div>' + perMonth +
       '</div></div></div>';
   }
@@ -793,19 +796,24 @@
       '<div class="line"><span>' + esc(product.name) + ' (' + esc(draft.planLabel) + ')</span><b>' + L.formatINR(draft.basePaise) + '</b></div>' +
       (draft.discountPaise > 0
         ? '<div class="line"><span>' + (draft.specialFixedPrice ? '₹649 special price for you' : draft.specialOfferApplied ? '85% OFF special offer applied' : draft.firstPurchaseApplied ? 'First purchase discount' : 'Discount') +
-          (draft.specialFixedPrice ? '' : ' (' + draft.discountPercent + '%)') + '</span><span class="off-amt">-' + L.formatINR(draft.discountPaise) + '</span></div>'
+          ((draft.specialFixedPrice || draft.fixedFirstPurchasePrice) ? '' : ' (' + draft.discountPercent + '%)') + '</span><span class="off-amt">-' + L.formatINR(draft.discountPaise) + '</span></div>'
         : '<div class="line"><span>Discount</span><span>—</span></div>') +
-      (draft.offerReason === 'below_minimum' ? '<div class="line"><span style="color:#fca5a5">70% OFF needs minimum ₹199 payable after discount. This pack is too small for the offer — choose a bigger pack to get 70% OFF, or pay normal price.</span></div>' : '') +
+      (draft.belowOrderMinimum ? '<div class="line"><span style="color:#fca5a5">Minimum order amount is ₹369 — please choose a bigger pack</span></div>'
+        : draft.minimumPayableApplied ? '<div class="line"><span>Minimum order amount ₹369 applied.</span></div>'
+        : draft.offerReason === 'below_minimum' ? '<div class="line"><span style="color:#fca5a5">This pack is too small for the 70% OFF offer — choose a bigger pack to get the offer, or pay normal price.</span></div>' : '') +
       '<div class="total"><span>Total to pay</span><span>' + L.formatINR(draft.payablePaise) + '</span></div>' +
       '<div class="line"><span>Wallet balance</span><b>' + L.formatINR(walletBalance()) + '</b></div>' +
       '</div>' + paymentBox() +
-      (walletBalance() >= draft.payablePaise
+      (draft.belowOrderMinimum
+        ? '<button class="btn" disabled>Minimum order amount is ₹369</button>'
+        : walletBalance() >= draft.payablePaise
         ? '<button class="btn" data-act="create-order-wallet">Pay with wallet — ' + L.formatINR(draft.payablePaise) + ' ' + ICON.arrow + '</button>'
         : '<div class="note" style="margin:10px 0">Wallet balance is short by ' +
           L.formatINR(draft.payablePaise - walletBalance()) +
           '. You can add money in the Wallet tab (minimum deposit ₹149), or pay directly below.</div>' +
           '<button class="btn ghost" data-act="go-wallet">Add money to wallet</button>') +
-      '<button class="btn" data-act="create-order">Pay directly with EXN Pay — ' + L.formatINR(draft.payablePaise) + ' ' + ICON.arrow + '</button>' +
+      (draft.belowOrderMinimum ? '' :
+      '<button class="btn" data-act="create-order">Pay directly with EXN Pay — ' + L.formatINR(draft.payablePaise) + ' ' + ICON.arrow + '</button>') +
       '<div class="note" style="text-align:center;margin-top:9px">Track your order status in the Orders tab.</div>';
   }
 
