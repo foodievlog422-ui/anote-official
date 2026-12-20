@@ -169,7 +169,8 @@
   //                                            a late SUCCESS still credits)
   function createState() {
     return { firstPurchaseUsed: false, orders: [], wallets: {}, deposits: [],
-      specialOffers: {}, apologyGrants: {}, yearly649Grants: {}, ownerCopyGrants: {} };
+      specialOffers: {}, apologyGrants: {}, yearly649Grants: {}, ownerCopyGrants: {},
+      broadcasts: {} };
   }
 
   function ordersOf(state) {
@@ -196,6 +197,10 @@
   function ownerCopyGrantsOf(state) {
     return state && state.ownerCopyGrants && typeof state.ownerCopyGrants === 'object'
       ? state.ownerCopyGrants : {};
+  }
+  function broadcastsOf(state) {
+    return state && state.broadcasts && typeof state.broadcasts === 'object'
+      ? state.broadcasts : {};
   }
   // Unused per-user special offer (e.g. 85% apology offer). A pending
   // special-offer order reserves it so it cannot be used twice at once;
@@ -404,6 +409,7 @@
     for (const [uid, grant] of Object.entries(ownerCopyGrantsOf(prevState))) {
       ownerCopyGrants[uid] = Object.assign({}, grant);
     }
+    const broadcasts = JSON.parse(JSON.stringify(broadcastsOf(prevState)));
     return {
       orders,
       wallets: Object.assign({}, walletsOf(prevState)),
@@ -412,6 +418,7 @@
       apologyGrants,
       yearly649Grants,
       ownerCopyGrants,
+      broadcasts,
       firstPurchaseUsed: orders.some(
         (o) => o.firstPurchaseApplied && ['paid', 'approved', 'sent_to_team', 'delivered'].includes(o.status)
       ),
@@ -643,6 +650,66 @@
     return next;
   }
 
+  // One-time broadcast to every known customer (owner 2026-12-20:
+  // server-problem price correction). Recipients are collected from
+  // orders, wallets, deposits and special offers; admins and
+  // non-numeric/demo ids are excluded. Idempotent via
+  // state.broadcasts[broadcastId]: the recipient list is frozen on
+  // first call and each recipient is marked sent/failed exactly once,
+  // so a repeat trigger call never resends.
+  function collectBroadcastRecipients(state, adminIds) {
+    const admins = new Set((adminIds || []).map(String));
+    const found = new Set();
+    const add = (uid) => {
+      if (uid == null) return;
+      const id = String(uid).trim();
+      if (!/^\d+$/.test(id) || admins.has(id)) return;
+      found.add(id);
+    };
+    for (const o of ordersOf(state)) add(o.telegramUserId);
+    for (const uid of Object.keys(walletsOf(state))) add(uid);
+    for (const d of depositsOf(state)) add(d.telegramUserId);
+    for (const uid of Object.keys(specialOffersOf(state))) add(uid);
+    return Array.from(found).sort();
+  }
+  function applyBroadcastGrant(state, broadcastId, recipients, meta) {
+    const id = String(broadcastId);
+    const m = meta || {};
+    if (broadcastsOf(state)[id]) {
+      return { state: syncState(ordersOf(state), state), changed: false,
+        broadcast: broadcastsOf(state)[id] };
+    }
+    const next = syncState(ordersOf(state), state);
+    const frozen = {};
+    for (const uid of recipients || []) {
+      frozen[String(uid)] = { sent: false, failed: false };
+    }
+    next.broadcasts[id] = { at: m.at || new Date().toISOString(),
+      recipients: frozen, completed: false };
+    return { state: next, changed: true, broadcast: next.broadcasts[id] };
+  }
+  function markBroadcastRecipient(state, broadcastId, userId, ok) {
+    const next = syncState(ordersOf(state), state);
+    const b = next.broadcasts[String(broadcastId)];
+    if (b && b.recipients[String(userId)]) {
+      b.recipients[String(userId)] = ok
+        ? { sent: true, failed: false } : { sent: false, failed: true };
+      b.completed = Object.values(b.recipients)
+        .every((r) => r.sent || r.failed);
+    }
+    return next;
+  }
+  function broadcastSummary(state, broadcastId) {
+    const b = broadcastsOf(state)[String(broadcastId)];
+    if (!b) return { total: 0, sent: 0, failed: 0, pending: 0, completed: false };
+    const rows = Object.values(b.recipients || {});
+    const sent = rows.filter((r) => r.sent).length;
+    const failed = rows.filter((r) => r.failed).length;
+    return { total: rows.length, sent, failed,
+      pending: rows.length - sent - failed,
+      completed: Boolean(b.completed) };
+  }
+
   // ---- Wallet ------------------------------------------------------------
   // Optional deposit (min Rs.149) via EXN Pay; direct pay stays available.
   function createDeposit(state, userId, amountPaise, meta) {
@@ -778,6 +845,8 @@
     specialOfferFor, applyApologyGrant, markApologyMessageSent,
     applyYearly649Grant, markYearly649MessageSent,
     applyOwnerCopyGrant, markOwnerCopyMessageSent,
+    collectBroadcastRecipients, applyBroadcastGrant,
+    markBroadcastRecipient, broadcastSummary,
     walletBalancePaise, validateWalletDeposit, createDeposit,
     applyDepositVerdict, payOrderWithWallet,
     formatOrderForTeam, formatINR,

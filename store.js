@@ -39,6 +39,8 @@ function normalize(data) {
     specialOffers: d.specialOffers && typeof d.specialOffers === 'object' && !Array.isArray(d.specialOffers) ? d.specialOffers : {},
     apologyGrants: d.apologyGrants && typeof d.apologyGrants === 'object' && !Array.isArray(d.apologyGrants) ? d.apologyGrants : {},
     yearly649Grants: d.yearly649Grants && typeof d.yearly649Grants === 'object' && !Array.isArray(d.yearly649Grants) ? d.yearly649Grants : {},
+    ownerCopyGrants: d.ownerCopyGrants && typeof d.ownerCopyGrants === 'object' && !Array.isArray(d.ownerCopyGrants) ? d.ownerCopyGrants : {},
+    broadcasts: d.broadcasts && typeof d.broadcasts === 'object' && !Array.isArray(d.broadcasts) ? d.broadcasts : {},
   };
 }
 

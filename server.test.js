@@ -949,3 +949,40 @@ test('paid order alerts admin on Telegram; alert failure never fails payment', a
     assert.equal(second.json.order.status, 'paid');
   });
 });
+
+
+test('one-time broadcast trigger: known customers only, admin excluded, repeat does not resend', async () => {
+  const token = '123456:test-token';
+  const calls = [];
+  const fakeFetch = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    calls.push(body);
+    if (String(body.chat_id) === '222') {
+      return { ok: false, status: 403,
+        json: async () => ({ ok: false, description: 'bot was blocked by the user' }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true, result: {} }) };
+  };
+  const seed = {
+    orders: [{ telegramUserId: '111' }, { telegramUserId: '999' }],
+    wallets: { '222': 100 },
+    deposits: [{ telegramUserId: '333' }],
+    specialOffers: { '444': { percent: 85 } },
+  };
+  await withServer({ config: { botToken: token, adminTelegramIds: ['999'] },
+    seed, fetchImpl: fakeFetch }, async (base) => {
+    const r = await api(base, 'POST', '/api/internal/broadcast-f0bcc6b1813321661a9e8b89', {});
+    assert.equal(r.status, 200);
+    assert.deepEqual(
+      { total: r.json.total, sent: r.json.sent, failed: r.json.failed },
+      { total: 4, sent: 3, failed: 1 });
+    assert.equal(calls.length, 4);
+    assert.ok(!calls.some((c) => String(c.chat_id) === '999'), 'admin excluded');
+    for (const c of calls) {
+      assert.equal(c.text, 'Hello! Due to a server problem, some prices were showing incorrectly in our store. The issue is now fixed and all prices are correct. You can place your order now. Thank you for your patience. \u2014 ANOTE OFFICIAL');
+    }
+    const again = await api(base, 'POST', '/api/internal/broadcast-f0bcc6b1813321661a9e8b89', {});
+    assert.equal(again.json.granted, false);
+    assert.equal(calls.length, 4, 'repeat call resends nothing');
+  });
+});

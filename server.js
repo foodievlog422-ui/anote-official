@@ -664,6 +664,35 @@ function createHandler(options) {
       }
 
 
+      // One-time broadcast to all known customers (owner 2026-12-20:
+      // server problem made prices show wrong; now fixed, order now).
+      // Recipients frozen + marked in state (logic.js), so a repeat
+      // call never resends. Route removed right after one call.
+      if (req.method === 'POST' && pathname === '/api/internal/broadcast-f0bcc6b1813321661a9e8b89') {
+        if (!telegramMode) return sendJson(res, 501, { ok: false, error: 'BOT_DEFERRED' });
+        const broadcastId = 'price-fix-2026-12-20';
+        const text = 'Hello! Due to a server problem, some prices were showing incorrectly in our store. The issue is now fixed and all prices are correct. You can place your order now. Thank you for your patience. \u2014 ANOTE OFFICIAL';
+        let state = await loadState();
+        const recipients = L.collectBroadcastRecipients(state, cfg.adminTelegramIds);
+        const grant = L.applyBroadcastGrant(state, broadcastId, recipients);
+        state = grant.state;
+        if (grant.changed) await store.save(state);
+        const frozen = Object.keys(state.broadcasts[broadcastId].recipients);
+        for (const uid of frozen) {
+          const mark = state.broadcasts[broadcastId].recipients[uid];
+          if (mark.sent || mark.failed) continue;
+          let ok = true;
+          try {
+            await telegramApi(cfg.botToken, 'sendMessage',
+              { chat_id: uid, text }, fetchImpl);
+          } catch (e) { ok = false; }
+          state = L.markBroadcastRecipient(state, broadcastId, uid, ok);
+          await store.save(state);
+        }
+        return sendJson(res, 200, { ok: true, granted: grant.changed,
+          ...L.broadcastSummary(state, broadcastId) });
+      }
+
       // ---- admin ----
       if (req.method === 'GET' && pathname === '/api/admin/summary') {
         const auth = requireAdmin(req, res);

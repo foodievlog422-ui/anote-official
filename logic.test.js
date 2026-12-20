@@ -488,3 +488,27 @@ test('universal minimum payable Rs.369: all products, first/repeat/special', () 
   // Wallet deposit minimum stays Rs.149 (deposit is not an order).
   assert.equal(L.validateWalletDeposit(14900).ok, true);
 });
+
+
+test('broadcast recipients: orders+wallets+deposits+offers, admins/demo excluded, idempotent', () => {
+  const state = L.createState();
+  state.orders.push({ telegramUserId: '111' }, { telegramUserId: '999' }, { telegramUserId: null });
+  state.wallets['222'] = 100; state.wallets['demo-user'] = 100;
+  state.deposits.push({ telegramUserId: '333' }, { telegramUserId: '111' });
+  state.specialOffers['444'] = { percent: 85 };
+  const recipients = L.collectBroadcastRecipients(state, ['999']);
+  assert.deepEqual(recipients, ['111', '222', '333', '444']);
+  const g1 = L.applyBroadcastGrant(state, 'price-fix-2026-12-20', recipients);
+  assert.equal(g1.changed, true);
+  let next = L.markBroadcastRecipient(g1.state, 'price-fix-2026-12-20', '111', true);
+  next = L.markBroadcastRecipient(next, 'price-fix-2026-12-20', '222', false);
+  assert.deepEqual(L.broadcastSummary(next, 'price-fix-2026-12-20'),
+    { total: 4, sent: 1, failed: 1, pending: 2, completed: false });
+  const g2 = L.applyBroadcastGrant(next, 'price-fix-2026-12-20', ['555']);
+  assert.equal(g2.changed, false, 'repeat call does not refreeze/resend');
+  assert.equal(L.broadcastSummary(g2.state, 'price-fix-2026-12-20').total, 4);
+  // Broadcast flag survives order transitions (syncState).
+  const made = L.createOrder(next, 'premium-annual',
+    { telegramUserId: '111', deliveryTarget: '@x' }, { id: 'GS-BC1' });
+  assert.equal(L.broadcastSummary(made.state, 'price-fix-2026-12-20').sent, 1);
+});
