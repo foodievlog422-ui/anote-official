@@ -301,7 +301,9 @@ function createHandler(options) {
           normalDiscountPercent: cfg.normalDiscountPercent,
           firstPurchase: { eligible: offer.ok, reason: offer.reason },
           specialOffer: (() => { const so = L.specialOfferFor(state, userId);
-            return so ? { percent: so.percent, reason: so.reason } : null; })(),
+            return so ? { percent: so.percent, reason: so.reason,
+              fixedPricePlanId: so.fixedPricePlanId || null,
+              fixedPayablePaise: so.fixedPayablePaise || null } : null; })(),
           prices: planPrices(state, userId),
           wallet: walletInfo(state, userId),
           orders: ownOrders(state, userId).map(publicOrder),
@@ -605,6 +607,33 @@ function createHandler(options) {
         } catch (e) {
           return sendJson(res, 409, { ok: false, error: 'BAD_TRANSITION', message: e.message });
         }
+      }
+
+      // One-time Yearly Rs.649 deal (owner 2026-12-20) for the apology
+      // customer: fixed-price Yearly override + bot message. Idempotent
+      // in logic.js; this route is removed right after it is called once.
+      if (req.method === 'POST' && pathname === '/api/internal/yearly649-76755a2a46e1140622f17ecf') {
+        if (!telegramMode) return sendJson(res, 501, { ok: false, error: 'BOT_DEFERRED' });
+        const targetUserId = '8478999026';
+        const state = await loadState();
+        const grant = L.applyYearly649Grant(state, targetUserId);
+        if (grant.changed) await store.save(grant.state);
+        let messageSent = Boolean(grant.grant && grant.grant.messageSent);
+        if (!messageSent) {
+          await telegramApi(cfg.botToken, 'sendMessage', {
+            chat_id: targetUserId,
+            text: 'Good news! For you, the Telegram Premium Yearly plan is now only \u20B9649. Open the store and buy the Yearly plan to get this special price. \u2014 ANOTE OFFICIAL',
+          }, fetchImpl);
+          messageSent = true;
+          await store.save(L.markYearly649MessageSent(grant.state, targetUserId));
+        }
+        const finalState = await loadState();
+        const yearly = L.draftOrder(finalState, 'premium-annual', lcfg, targetUserId);
+        return sendJson(res, 200, {
+          ok: true, granted: grant.changed,
+          yearlyPayablePaise: yearly.payablePaise,
+          messageSent,
+        });
       }
 
       // ---- admin ----

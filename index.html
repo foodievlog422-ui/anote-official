@@ -636,6 +636,16 @@
   function delay(i) { return ' style="animation-delay:' + (i * 65) + 'ms"'; }
 
   function offerBanner() {
+    if (specialOfferInfo && specialOfferInfo.fixedPayablePaise) {
+      var ydraft = draftFor(specialOfferInfo.fixedPricePlanId || 'premium-annual');
+      return '<section class="hero rise"><div class="glow"></div>' +
+        '<img class="hero-art" src="artwork.webp" alt="ANOTE Official Store">' +
+        '<span class="kicker">SPECIAL PRICE FOR YOU</span>' +
+        '<div class="big">' + L.formatINR(ydraft.payablePaise) + ' <span>Yearly</span></div>' +
+        '<p class="small">Telegram Premium Yearly is only ' + L.formatINR(ydraft.payablePaise) + ' for you — special price applied, no code needed. 85% OFF still applies on other products.</p>' +
+        '<div class="hero-row"><button class="hero-cta" data-act="open-premium">View Premium ' + ICON.arrow + '</button>' +
+        '<span class="hero-price">' + L.formatINR(ydraft.payablePaise) + '/year <s>' + L.formatINR(ydraft.basePaise) + '</s></span></div></section>';
+    }
     if (specialOfferInfo) {
       var sdraft = draftFor('premium-half-yearly');
       return '<section class="hero rise"><div class="glow"></div>' +
@@ -747,7 +757,7 @@
       '<div class="note"><s>' + L.formatINR(draft.basePaise) + (plan.period ? '/' + plan.period : '') + '</s> normal price</div>' +
       (draft.discountPaise > 0
         ? '<div class="save">You save ' + L.formatINR(draft.discountPaise) +
-          (draft.specialOfferApplied ? ' (85% OFF special offer applied)' : draft.firstPurchaseApplied ? ' (first purchase 70% OFF)' : '') + '</div>'
+          (draft.specialFixedPrice ? ' (₹649 special price for you)' : draft.specialOfferApplied ? ' (85% OFF special offer applied)' : draft.firstPurchaseApplied ? ' (first purchase 70% OFF)' : '') + '</div>'
         : draft.offerReason === 'below_minimum' ? '<div class="note" style="color:#fca5a5">70% OFF needs minimum ₹199 payable after discount — this pack is too small, choose a bigger pack.</div>' : '<div class="note">Normal price</div>') +
       '</div></div><div><div class="amt">' + L.formatINR(draft.payablePaise) + (plan.period ? '<span style="font-size:12px;color:var(--muted);font-weight:800">/' + plan.period + '</span>' : '') + '</div>' + perMonth +
       '</div></div></div>';
@@ -782,8 +792,8 @@
       '<div class="summary">' +
       '<div class="line"><span>' + esc(product.name) + ' (' + esc(draft.planLabel) + ')</span><b>' + L.formatINR(draft.basePaise) + '</b></div>' +
       (draft.discountPaise > 0
-        ? '<div class="line"><span>' + (draft.specialOfferApplied ? '85% OFF special offer applied' : draft.firstPurchaseApplied ? 'First purchase discount' : 'Discount') +
-          ' (' + draft.discountPercent + '%)</span><span class="off-amt">-' + L.formatINR(draft.discountPaise) + '</span></div>'
+        ? '<div class="line"><span>' + (draft.specialFixedPrice ? '₹649 special price for you' : draft.specialOfferApplied ? '85% OFF special offer applied' : draft.firstPurchaseApplied ? 'First purchase discount' : 'Discount') +
+          (draft.specialFixedPrice ? '' : ' (' + draft.discountPercent + '%)') + '</span><span class="off-amt">-' + L.formatINR(draft.discountPaise) + '</span></div>'
         : '<div class="line"><span>Discount</span><span>—</span></div>') +
       (draft.offerReason === 'below_minimum' ? '<div class="line"><span style="color:#fca5a5">70% OFF needs minimum ₹199 payable after discount. This pack is too small for the offer — choose a bigger pack to get 70% OFF, or pay normal price.</span></div>' : '') +
       '<div class="total"><span>Total to pay</span><span>' + L.formatINR(draft.payablePaise) + '</span></div>' +

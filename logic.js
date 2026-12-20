@@ -144,7 +144,7 @@
   //                              \-> failed   (EXN Pay FAILURE, no credit)
   function createState() {
     return { firstPurchaseUsed: false, orders: [], wallets: {}, deposits: [],
-      specialOffers: {}, apologyGrants: {} };
+      specialOffers: {}, apologyGrants: {}, yearly649Grants: {} };
   }
 
   function ordersOf(state) {
@@ -163,6 +163,10 @@
   function apologyGrantsOf(state) {
     return state && state.apologyGrants && typeof state.apologyGrants === 'object'
       ? state.apologyGrants : {};
+  }
+  function yearly649GrantsOf(state) {
+    return state && state.yearly649Grants && typeof state.yearly649Grants === 'object'
+      ? state.yearly649Grants : {};
   }
   // Unused per-user special offer (e.g. 85% apology offer). A pending
   // special-offer order reserves it so it cannot be used twice at once;
@@ -243,6 +247,29 @@
     // Rs.199 game minimum; budget reserve = its discount amount.
     const special = specialOfferFor(state, userId);
     if (special) {
+      // Owner 2026-12-20: this customer's Yearly Premium is fixed Rs.649,
+      // overriding the 85% offer for that plan only. Other plans keep 85%.
+      if (special.fixedPricePlanId === found.plan.id &&
+          typeof special.fixedPayablePaise === 'number') {
+        const discountPaise = found.plan.pricePaise - special.fixedPayablePaise;
+        if (budgetSummary(state, config).remainingPaise >= discountPaise) {
+          return {
+            planId: found.plan.id, productId: found.product.id,
+            productName: found.product.name, planLabel: found.plan.label,
+            period: found.plan.period,
+            offerReason: 'special_offer',
+            offerMessage: '₹649 special price for you',
+            gameOfferMin: Boolean(found.product.gameOfferMin),
+            basePaise: found.plan.pricePaise,
+            discountPercent: Math.round((discountPaise / found.plan.pricePaise) * 100),
+            discountPaise,
+            payablePaise: special.fixedPayablePaise,
+            firstPurchaseApplied: false,
+            specialOfferApplied: true,
+            specialFixedPrice: true,
+          };
+        }
+      }
       const specialPrice = priceFor(found.plan, false, config, special.percent);
       if (budgetSummary(state, config).remainingPaise >= specialPrice.discountPaise) {
         return Object.assign({
@@ -281,12 +308,17 @@
     for (const [uid, grant] of Object.entries(apologyGrantsOf(prevState))) {
       apologyGrants[uid] = Object.assign({}, grant);
     }
+    const yearly649Grants = {};
+    for (const [uid, grant] of Object.entries(yearly649GrantsOf(prevState))) {
+      yearly649Grants[uid] = Object.assign({}, grant);
+    }
     return {
       orders,
       wallets: Object.assign({}, walletsOf(prevState)),
       deposits: depositsOf(prevState).slice(),
       specialOffers,
       apologyGrants,
+      yearly649Grants,
       firstPurchaseUsed: orders.some(
         (o) => o.firstPurchaseApplied && ['paid', 'approved', 'sent_to_team', 'delivered'].includes(o.status)
       ),
@@ -435,6 +467,38 @@
     return next;
   }
 
+  // One-time Yearly Rs.649 deal (owner 2026-12-20) for the same customer:
+  // merges a fixed-price Yearly override into his special offer. Other
+  // products keep the 85% offer; buying Yearly at Rs.649 consumes it.
+  // Idempotent via state.yearly649Grants[userId].
+  function applyYearly649Grant(state, userId, meta) {
+    const uid = String(userId);
+    const m = meta || {};
+    if (yearly649GrantsOf(state)[uid]) {
+      return { state: syncState(ordersOf(state), state), changed: false,
+        grant: yearly649GrantsOf(state)[uid] };
+    }
+    const next = syncState(ordersOf(state), state);
+    const existing = next.specialOffers[uid] || {};
+    next.specialOffers[uid] = Object.assign({}, existing, {
+      percent: existing.percent || 85,
+      reason: 'yearly-649-special',
+      used: false,
+      fixedPricePlanId: 'premium-annual',
+      fixedPayablePaise: 64900,
+      grantedAt: existing.grantedAt || m.at || new Date().toISOString(),
+    });
+    next.yearly649Grants[uid] = { at: m.at || new Date().toISOString(),
+      payablePaise: 64900, messageSent: false };
+    return { state: next, changed: true, grant: next.yearly649Grants[uid] };
+  }
+  function markYearly649MessageSent(state, userId) {
+    const uid = String(userId);
+    const next = syncState(ordersOf(state), state);
+    if (next.yearly649Grants[uid]) next.yearly649Grants[uid].messageSent = true;
+    return next;
+  }
+
   // ---- Wallet ------------------------------------------------------------
   // Optional deposit (min Rs.149) via EXN Pay; direct pay stays available.
   function createDeposit(state, userId, amountPaise, meta) {
@@ -554,6 +618,7 @@
     isFirstPurchaseEligible, budgetSummary, canApplyFirstPurchase,
     draftOrder, createOrder, expirePendingOrders, setOrderStatus, applyOrderOutcome,
     specialOfferFor, applyApologyGrant, markApologyMessageSent,
+    applyYearly649Grant, markYearly649MessageSent,
     walletBalancePaise, validateWalletDeposit, createDeposit,
     applyDepositVerdict, payOrderWithWallet,
     formatOrderForTeam, formatINR,
