@@ -283,8 +283,8 @@ function createHandler(options) {
         if (!auth) return;
         const state = await loadState();
         const userId = String(auth.user.id);
-        const monthly = L.findPlan('premium-monthly').plan;
-        const offer = L.canApplyFirstPurchase(state, monthly, lcfg, userId);
+        const halfYearly = L.findPlan('premium-half-yearly').plan;
+        const offer = L.canApplyFirstPurchase(state, halfYearly, lcfg, userId);
         return sendJson(res, 200, {
           ok: true,
           mode: telegramMode ? 'telegram' : 'demo',

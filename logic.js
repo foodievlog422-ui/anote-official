@@ -54,8 +54,8 @@
   // BGMI UC/Prime — sources in README. Premium owner-confirmed.
   const CATALOG = [
     { id:'tg-premium',category:'telegram',name:'Telegram Premium',tag:'TG',note:'Gift delivery to your username',buyable:true,deliveryLabel:'Delivery target — username to receive Premium',deliveryPlaceholder:'@username',plans:[
-      {id:'premium-annual',label:'Annual',period:'year',pricePaise:239900},
-      {id:'premium-monthly',label:'Monthly',period:'month',pricePaise:31900}]},
+      {id:'premium-half-yearly',label:'Half Yearly',period:'6 months',pricePaise:119950},
+      {id:'premium-annual',label:'Yearly',period:'year',pricePaise:239900}]},
     { id:'ff-diamonds',category:'freefire',name:'Free Fire Diamonds',tag:'FF',note:'UID top-up · All servers',buyable:true,gameOfferMin:true,deliveryLabel:'Free Fire UID + server (e.g. 123456789 · India)',deliveryPlaceholder:'UID · Server',plans:[
       {id:'ff-100',label:'100 Diamonds',pricePaise:8000},{id:'ff-310',label:'310 Diamonds',pricePaise:25000},
       {id:'ff-520',label:'520 Diamonds',pricePaise:40000},{id:'ff-1060',label:'1,060 Diamonds',pricePaise:80000},

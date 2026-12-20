@@ -590,10 +590,10 @@
     return L.draftOrder(state, planId);
   }
   function offerState() {
-    var monthly = L.findPlan('premium-monthly').plan;
+    var halfYearly = L.findPlan('premium-half-yearly').plan;
     return serverMode && firstPurchaseInfo
       ? { ok: firstPurchaseInfo.eligible, reason: firstPurchaseInfo.reason }
-      : L.canApplyFirstPurchase(state, monthly);
+      : L.canApplyFirstPurchase(state, halfYearly);
   }
 
   var CATS = [
@@ -636,7 +636,7 @@
 
   function offerBanner() {
     var offer = offerState();
-    var draft = draftFor('premium-monthly');
+    var draft = draftFor('premium-half-yearly');
     if (offer.ok) {
       return '<section class="hero rise"><div class="glow"></div>' +
         '<img class="hero-art" src="artwork.webp" alt="ANOTE Official Store">' +
@@ -644,7 +644,7 @@
         '<div class="big">70% <span>OFF</span></div>' +
         '<p class="small">Discount is pre-applied on the first order of every new user — no code needed.</p>' +
         '<div class="hero-row"><button class="hero-cta" data-act="open-premium">View Premium ' + ICON.arrow + '</button>' +
-        '<span class="hero-price">' + L.formatINR(draft.payablePaise) + '/month onwards' +
+        '<span class="hero-price">' + L.formatINR(draft.payablePaise) + ' onwards' +
         (draft.firstPurchaseApplied ? ' <s>' + L.formatINR(draft.basePaise) + '</s>' : '') + '</span></div></section>';
     }
     var title = offer.reason === 'already_used' ? 'First purchase offer already used' : 'First purchase offer has ended';
@@ -662,12 +662,12 @@
 
   function featuredCard(p) {
     var meta = META[p.id] || META['tg-premium'];
-    var draft = draftFor('premium-monthly');
+    var draft = draftFor('premium-half-yearly');
     return '<article class="featured rise"' + delay(2) + '>' +
       '<div class="row"><div class="tile ' + meta.tile + '" style="background:rgba(255,255,255,.16);box-shadow:none">' + ICON[meta.icon] + '</div>' +
       '<span class="tagchip">' + meta.chip + '</span></div>' +
-      '<h3>' + esc(p.name) + '</h3><div class="note">' + esc(p.note) + ' · Monthly and Annual plans</div>' +
-      '<div class="price">' + L.formatINR(draft.payablePaise) + '/month onwards' +
+      '<h3>' + esc(p.name) + '</h3><div class="note">' + esc(p.note) + ' · Half Yearly and Yearly plans</div>' +
+      '<div class="price">' + L.formatINR(draft.payablePaise) + ' onwards' +
       (draft.firstPurchaseApplied ? ' <s>' + L.formatINR(draft.basePaise) + '</s>' : '') + '</div>' +
       '<button class="btn" data-act="open-premium">Buy now ' + ICON.arrow + '</button></article>';
   }
@@ -726,8 +726,8 @@
 
   function planCard(plan, i) {
     var draft = draftFor(plan.id);
-    var perMonth = plan.period === 'year'
-      ? '<div class="note">' + L.formatINR(Math.round(draft.payablePaise / 12)) + '/month</div>' : '';
+    var perMonth = plan.period === 'year' || plan.period === '6 months'
+      ? '<div class="note">' + L.formatINR(Math.round(draft.payablePaise / (plan.period === 'year' ? 12 : 6))) + '/month</div>' : '';
     return '<div class="plan rise' + (planId === plan.id ? ' on' : '') + '" data-plan="' + plan.id + '"' + delay(i + 1) + '>' +
       '<div class="row"><div style="display:flex;gap:11px;min-width:0">' +
       '<div class="radio">' + ICON.check + '</div><div>' +

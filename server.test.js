@@ -49,6 +49,11 @@ test('health + catalog: demo mode, ANOTE OFFICIAL, payment disabled, unpriced st
       const p = cat.json.catalog.find((x) => x.id === id);
       assert.equal(p.buyable, true, id); assert.ok(p.plans.length >= 2, id);
     }
+    const premium = cat.json.catalog.find((x) => x.id === 'tg-premium');
+    assert.deepEqual(premium.plans.map((p) => [p.id, p.label, p.pricePaise]), [
+      ['premium-half-yearly', 'Half Yearly', 119950],
+      ['premium-annual', 'Yearly', 239900],
+    ]);
     for (const id of ['amazon-pay', 'flipkart']) {
       const p = cat.json.catalog.find((x) => x.id === id);
       assert.equal(p.buyable, true, id); assert.equal(p.plans.length, 1, id);
@@ -57,13 +62,13 @@ test('health + catalog: demo mode, ANOTE OFFICIAL, payment disabled, unpriced st
   });
 });
 
-test('bootstrap demo: demo user clearly marked, server prices 95.70 / 719.70, budget Rs.35,000', async () => {
+test('bootstrap demo: demo user clearly marked, server prices 359.85 / 719.70, budget Rs.35,000', async () => {
   await withServer(null, async (base) => {
     const b = await api(base, 'GET', '/api/bootstrap');
     assert.equal(b.status, 200);
     assert.equal(b.json.mode, 'demo');
     assert.equal(b.json.user.demo, true);
-    assert.equal(b.json.prices['premium-monthly'].payablePaise, 9570);
+    assert.equal(b.json.prices['premium-half-yearly'].payablePaise, 35985);
     assert.equal(b.json.prices['premium-annual'].payablePaise, 71970);
     assert.equal(b.json.firstPurchase.eligible, true);
     assert.equal(b.json.admin.budget.budgetPaise, 3500000);
@@ -102,36 +107,39 @@ test('order lifecycle via API + delivery note required + second order full price
 
     // Offer consumed: next order is full price (normal discount still 0).
     const second = await api(base, 'POST', '/api/orders', {
-      planId: 'premium-monthly', deliveryTarget: '@buyer',
+      planId: 'premium-half-yearly', deliveryTarget: '@buyer',
     });
-    assert.equal(second.json.order.payablePaise, 31900);
+    assert.equal(second.json.order.payablePaise, 119950);
     assert.equal(second.json.order.firstPurchaseApplied, false);
   });
 });
 
 test('failed payment releases budget + eligibility (server-side)', async () => {
   await withServer(null, async (base) => {
-    const made = await api(base, 'POST', '/api/orders', { planId: 'premium-monthly', deliveryTarget: '@b' });
+    const made = await api(base, 'POST', '/api/orders', { planId: 'premium-half-yearly', deliveryTarget: '@b' });
     const id = made.json.order.id;
     const failed = await api(base, 'POST', '/api/admin/orders/' + id + '/status', { status: 'failed' });
     assert.equal(failed.json.budget.heldPaise, 0);
-    const retry = await api(base, 'POST', '/api/orders', { planId: 'premium-monthly', deliveryTarget: '@b' });
-    assert.equal(retry.json.order.payablePaise, 9570);
+    const retry = await api(base, 'POST', '/api/orders', { planId: 'premium-half-yearly', deliveryTarget: '@b' });
+    assert.equal(retry.json.order.payablePaise, 35985);
     // Customer cancel also releases.
     const cancelled = await api(base, 'POST', '/api/orders/' + retry.json.order.id + '/cancel', {});
     assert.equal(cancelled.status, 200);
-    const again = await api(base, 'POST', '/api/orders', { planId: 'premium-monthly', deliveryTarget: '@b' });
-    assert.equal(again.json.order.payablePaise, 9570);
+    const again = await api(base, 'POST', '/api/orders', { planId: 'premium-half-yearly', deliveryTarget: '@b' });
+    assert.equal(again.json.order.payablePaise, 35985);
   });
 });
 
 test('order validation: missing delivery target + unknown/unpriced plan rejected', async () => {
   await withServer(null, async (base) => {
-    assert.equal((await api(base, 'POST', '/api/orders', { planId: 'premium-monthly' })).status, 400);
+    assert.equal((await api(base, 'POST', '/api/orders', { planId: 'premium-half-yearly' })).status, 400);
     assert.equal((await api(base, 'POST', '/api/orders',
       { planId: 'amazon-pay', deliveryTarget: 'a@b.com' })).status, 400);
     assert.equal((await api(base, 'POST', '/api/orders',
       { planId: 'nope', deliveryTarget: '@b' })).status, 400);
+    // Monthly plan removed: new checkout with the old plan id is refused.
+    assert.equal((await api(base, 'POST', '/api/orders',
+      { planId: 'premium-monthly', deliveryTarget: '@b' })).status, 400);
   });
 });
 
@@ -152,7 +160,7 @@ test('telegram mode: auth required, per-user eligibility, admin restricted, budg
   const cfg = {
     botToken: token,
     adminTelegramIds: ['999'],
-    sponsorBudgetPaise: 200000, // Rs.2,000 — one Annual subsidy fits, second does not
+    sponsorBudgetPaise: 260000, // Rs.2,600 — one Yearly subsidy fits, second does not
     publicUrl: 'https://example.invalid',
   };
   await withServer({ config: cfg }, async (base) => {
@@ -177,13 +185,13 @@ test('telegram mode: auth required, per-user eligibility, admin restricted, budg
     assert.equal(o1.json.order.payablePaise, 71970);
     assert.equal(o1.json.order.telegramUserId, '111');
 
-    // Budget left Rs.320.70 < Annual subsidy: user 222 gets NO 70% on Annual,
-    // but Monthly subsidy (Rs.223.30) still fits. Eligibility is per-user.
+    // Budget left Rs.920.70 < Yearly subsidy: user 222 gets NO 70% on Yearly,
+    // but Half Yearly subsidy (Rs.839.65) still fits. Eligibility is per-user.
     const b222 = await api(base, 'GET', '/api/bootstrap', null, h222);
     assert.equal(b222.json.prices['premium-annual'].firstPurchaseApplied, false);
     assert.equal(b222.json.prices['premium-annual'].offerReason, 'budget_exhausted');
     assert.equal(b222.json.prices['premium-annual'].payablePaise, 239900);
-    assert.equal(b222.json.prices['premium-monthly'].payablePaise, 9570);
+    assert.equal(b222.json.prices['premium-half-yearly'].payablePaise, 35985);
     // User 222 cannot see user 111's orders.
     assert.equal((await api(base, 'GET', '/api/orders', null, h222)).json.orders.length, 0);
     assert.equal((await api(base, 'GET', '/api/orders', null, h111)).json.orders.length, 1);
@@ -306,21 +314,21 @@ test('EXN Pay checkout: order + payment_url + charged_amount, amount in rupees',
   const calls = [];
   const fakeFetch = exnPayFakeFetch(calls, () => ({
     status: true, message: 'Order Created Successfully',
-    result: { orderId: 'EP123', payment_url: 'https://exn-pay.example.invalid/pay/EP123', amount: 95.70, charged_amount: 95.83 },
+    result: { orderId: 'EP123', payment_url: 'https://exn-pay.example.invalid/pay/EP123', amount: 359.85, charged_amount: 359.98 },
   }));
   await withServer({ config: exnPayConfig(), fetchImpl: fakeFetch }, async (base) => {
     const health = await api(base, 'GET', '/api/health');
     assert.equal(health.json.paymentReady, true);
     const made = await api(base, 'POST', '/api/orders', {
-      planId: 'premium-monthly', customerTelegram: '@buyer', deliveryTarget: '@buyer',
+      planId: 'premium-half-yearly', customerTelegram: '@buyer', deliveryTarget: '@buyer',
     });
     assert.equal(made.status, 201);
     assert.equal(made.json.order.status, 'pending_payment');
     assert.equal(made.json.payment.paymentUrl, 'https://exn-pay.example.invalid/pay/EP123');
-    assert.equal(made.json.payment.chargedAmount, 95.83);
+    assert.equal(made.json.payment.chargedAmount, 359.98);
     assert.equal(calls.length, 1);
     assert.ok(calls[0].url.endsWith('/api/create-order'));
-    assert.equal(calls[0].fields.amount, '95.70');
+    assert.equal(calls[0].fields.amount, '359.85');
     assert.equal(calls[0].fields.order_id, made.json.order.id);
     assert.equal(calls[0].fields.webhook_url, 'https://anote-official.vercel.app/api/exnpay/webhook');
     assert.ok(!JSON.stringify(made.json).includes('ep_live_test'), 'key must not leak');
@@ -331,10 +339,10 @@ test('EXN Pay checkout failure: order saved pending, clear error, retry via /pay
   let fail = true;
   const fakeFetch = exnPayFakeFetch([], () => (fail
     ? { status: false, message: 'No active plan', result: null }
-    : { status: true, result: { payment_url: 'https://exn-pay.example.invalid/pay/EP9', charged_amount: 95.70 } }));
+    : { status: true, result: { payment_url: 'https://exn-pay.example.invalid/pay/EP9', charged_amount: 359.85 } }));
   await withServer({ config: exnPayConfig(), fetchImpl: fakeFetch }, async (base) => {
     const made = await api(base, 'POST', '/api/orders', {
-      planId: 'premium-monthly', customerTelegram: '@buyer', deliveryTarget: '@buyer',
+      planId: 'premium-half-yearly', customerTelegram: '@buyer', deliveryTarget: '@buyer',
     });
     assert.equal(made.status, 201);
     assert.equal(made.json.order.status, 'pending_payment');
@@ -384,11 +392,11 @@ test('EXN Pay webhook: valid signature marks paid once, bad signature rejected',
 test('EXN Pay status poll: SUCCESS pays, FAILURE releases eligibility', async () => {
   let verdict = 'PENDING';
   const fakeFetch = exnPayFakeFetch([], (url) => (url.endsWith('/api/create-order')
-    ? { status: true, result: { payment_url: 'https://exn-pay.example.invalid/pay/EP2', charged_amount: 95.70 } }
-    : { status: 'COMPLETED', result: { txnStatus: verdict, amount: '95.70', utr: 'UTR9' } }));
+    ? { status: true, result: { payment_url: 'https://exn-pay.example.invalid/pay/EP2', charged_amount: 359.85 } }
+    : { status: 'COMPLETED', result: { txnStatus: verdict, amount: '359.85', utr: 'UTR9' } }));
   await withServer({ config: exnPayConfig(), fetchImpl: fakeFetch }, async (base) => {
     const made = await api(base, 'POST', '/api/orders', {
-      planId: 'premium-monthly', customerTelegram: '@buyer', deliveryTarget: '@buyer',
+      planId: 'premium-half-yearly', customerTelegram: '@buyer', deliveryTarget: '@buyer',
     });
     const id = made.json.order.id;
     let r = await api(base, 'POST', '/api/orders/' + id + '/payment-status', {});
@@ -405,7 +413,7 @@ test('EXN Pay status poll: SUCCESS pays, FAILURE releases eligibility', async ()
 test('payment gating: no API key -> paymentReady false, /pay 501', async () => {
   await withServer(null, async (base) => {
     const made = await api(base, 'POST', '/api/orders', {
-      planId: 'premium-monthly', customerTelegram: '@buyer', deliveryTarget: '@buyer',
+      planId: 'premium-half-yearly', customerTelegram: '@buyer', deliveryTarget: '@buyer',
     });
     assert.equal(made.json.payment.ready, false);
     const pay = await api(base, 'POST', '/api/orders/' + made.json.order.id + '/pay', {});
@@ -416,7 +424,7 @@ test('payment gating: no API key -> paymentReady false, /pay 501', async () => {
 test('admin approve/reject API: only paid, reject releases + refundPending', async () => {
   await withServer({ seed:{orders:[],wallets:{'demo-user':100000},deposits:[]} }, async (base) => {
     const made = await api(base, 'POST', '/api/orders', {
-      planId: 'premium-monthly', customerTelegram: '@buyer', deliveryTarget: '@buyer',
+      planId: 'premium-half-yearly', customerTelegram: '@buyer', deliveryTarget: '@buyer',
     });
     const id = made.json.order.id;
     // Cannot decide before payment.
@@ -453,8 +461,10 @@ test('bot /orders shows approved/rejected wording in English', () => {
 
 // ---- Wallet deposit (min Rs.149) + wallet payment ----
 function walletFakeFetch(calls, verdictRef) {
+  const amounts = {};
   return exnPayFakeFetch(calls, (url, fields) => {
     if (url.endsWith('/api/create-order')) {
+      amounts[fields.order_id] = fields.amount;
       return { status: true, result: {
         orderId: 'EP-' + fields.order_id,
         payment_url: 'https://exn-pay.example.invalid/pay/' + fields.order_id,
@@ -462,7 +472,7 @@ function walletFakeFetch(calls, verdictRef) {
       } };
     }
     return { status: 'COMPLETED', result: {
-      txnStatus: verdictRef.value, amount: '149.00', utr: 'UTRW',
+      txnStatus: verdictRef.value, amount: amounts[fields.order_id] || '149.00', utr: 'UTRW',
     } };
   });
 }
@@ -541,27 +551,27 @@ test('wallet checkout: pay with wallet deducts; insufficient creates no order; d
     assert.equal(poor.json.shortfallPaise, 71970);
     assert.equal((await api(base, 'GET', '/api/orders')).json.orders.length, 0, 'no order created');
 
-    // Deposit 149 and credit via poll, then wallet-pay monthly 95.70.
-    const dep = await api(base, 'POST', '/api/wallet/deposit', { amountRupees: 149 });
+    // Deposit 499 and credit via poll, then wallet-pay half yearly 359.85.
+    const dep = await api(base, 'POST', '/api/wallet/deposit', { amountRupees: 499 });
     await api(base, 'POST', '/api/wallet/deposits/' + dep.json.deposit.id + '/status', {});
     const made = await api(base, 'POST', '/api/orders', {
-      planId: 'premium-monthly', deliveryTarget: '@buyer', paymentMethod: 'wallet',
+      planId: 'premium-half-yearly', deliveryTarget: '@buyer', paymentMethod: 'wallet',
     });
     assert.equal(made.status, 201);
     assert.equal(made.json.order.status, 'paid');
     assert.equal(made.json.order.paymentMethod, 'wallet');
     assert.equal(made.json.order.statusLabel, 'Paid — awaiting approval');
-    assert.equal(made.json.wallet.balancePaise, 14900 - 9570);
+    assert.equal(made.json.wallet.balancePaise, 49900 - 35985);
 
     // Direct EXN Pay still available for the next order.
     const direct = await api(base, 'POST', '/api/orders', {
-      planId: 'premium-monthly', deliveryTarget: '@buyer',
+      planId: 'premium-half-yearly', deliveryTarget: '@buyer',
     });
     assert.equal(direct.status, 201);
     assert.equal(direct.json.order.status, 'pending_payment');
     assert.ok(direct.json.payment.paymentUrl);
     // Pending order can also be wallet-paid from Orders tab if balance covers
-    // it — here balance 53.30 < full price 319, so it must refuse cleanly.
+    // it — here balance 139.15 < full price 1,199.50, so it must refuse cleanly.
     const refuse = await api(base, 'POST', '/api/orders/' + direct.json.order.id + '/pay-wallet', {});
     assert.equal(refuse.status, 400);
     assert.equal(refuse.json.error, 'INSUFFICIENT_WALLET');
@@ -571,10 +581,10 @@ test('wallet checkout: pay with wallet deducts; insufficient creates no order; d
 test('reject wallet-paid order: balance auto-refunded, refundPending false; EXN Pay reject stays manual', async () => {
   const verdict = { value: 'SUCCESS' };
   await withServer({ config: exnPayConfig(), fetchImpl: walletFakeFetch([], verdict) }, async (base) => {
-    const dep = await api(base, 'POST', '/api/wallet/deposit', { amountRupees: 149 });
+    const dep = await api(base, 'POST', '/api/wallet/deposit', { amountRupees: 499 });
     await api(base, 'POST', '/api/wallet/deposits/' + dep.json.deposit.id + '/status', {});
     const made = await api(base, 'POST', '/api/orders', {
-      planId: 'premium-monthly', deliveryTarget: '@buyer', paymentMethod: 'wallet',
+      planId: 'premium-half-yearly', deliveryTarget: '@buyer', paymentMethod: 'wallet',
     });
     const rejected = await api(base, 'POST', '/api/admin/orders/' + made.json.order.id + '/reject', {});
     assert.equal(rejected.status, 200);
@@ -583,22 +593,22 @@ test('reject wallet-paid order: balance auto-refunded, refundPending false; EXN 
     assert.equal(rejected.json.order.walletRefunded, true);
     assert.equal(rejected.json.order.refundPending, false);
     const wallet = (await api(base, 'GET', '/api/wallet')).json.wallet;
-    assert.equal(wallet.balancePaise, 14900, 'full amount back in wallet');
+    assert.equal(wallet.balancePaise, 49900, 'full amount back in wallet');
     const boot = await api(base, 'GET', '/api/bootstrap');
     assert.equal(boot.json.firstPurchase.eligible, true, 'eligibility restored');
 
     // EXN-Pay-paid reject: manual refund pending, wallet untouched.
     const direct = await api(base, 'POST', '/api/orders', {
-      planId: 'premium-monthly', deliveryTarget: '@buyer',
+      planId: 'premium-half-yearly', deliveryTarget: '@buyer',
     });
     await signedWebhook(base, {
-      order_id: direct.json.order.id, status: 'SUCCESS', amount: '95.70', utr: 'UTRD', customer_mobile: '',
+      order_id: direct.json.order.id, status: 'SUCCESS', amount: '359.85', utr: 'UTRD', customer_mobile: '',
     });
     const orders = (await api(base, 'GET', '/api/orders')).json.orders;
     assert.equal(orders.find((o) => o.id === direct.json.order.id).paymentMethod, 'exnpay');
     const rej2 = await api(base, 'POST', '/api/admin/orders/' + direct.json.order.id + '/reject', {});
     assert.equal(rej2.json.order.refundPending, true);
-    assert.equal((await api(base, 'GET', '/api/wallet')).json.wallet.balancePaise, 14900);
+    assert.equal((await api(base, 'GET', '/api/wallet')).json.wallet.balancePaise, 49900);
   });
 });
 
@@ -722,7 +732,7 @@ test('fail closed: production Vercel + payment ready + ephemeral store = 503', a
       ['GET', '/api/bootstrap', null],
       ['GET', '/api/orders', null],
       ['GET', '/api/wallet', null],
-      ['POST', '/api/orders', { planId: 'premium-monthly', deliveryTarget: '@b' }],
+      ['POST', '/api/orders', { planId: 'premium-half-yearly', deliveryTarget: '@b' }],
       ['POST', '/api/wallet/deposit', { amountPaise: 14900 }],
       ['POST', '/api/exnpay/webhook', {}],
       ['POST', '/tg/webhook', { message: { chat: { id: 1 }, text: '/start' } }],
@@ -788,8 +798,8 @@ test('supabase store in production: deposit survives a simulated recycle', async
     assert.equal(wallet.deposits[0].status, 'credited');
     // Concurrent checkouts in one instance serialize: both orders land.
     const [o1, o2] = await Promise.all([
-      api(base, 'POST', '/api/orders', { planId: 'premium-monthly', deliveryTarget: '@a' }),
-      api(base, 'POST', '/api/orders', { planId: 'premium-monthly', deliveryTarget: '@b' }),
+      api(base, 'POST', '/api/orders', { planId: 'premium-half-yearly', deliveryTarget: '@a' }),
+      api(base, 'POST', '/api/orders', { planId: 'premium-half-yearly', deliveryTarget: '@b' }),
     ]);
     assert.equal(o1.status, 201);
     assert.equal(o2.status, 201);
@@ -817,5 +827,24 @@ test('deep health: unreachable store = 503 storeOk false, plain health still rep
     assert.equal(deep.json.storeOk, false);
     assert.equal(deep.json.error, 'STORE_UNAVAILABLE');
     assert.ok(!JSON.stringify(deep.json).includes('table not found'));
+  });
+});
+
+test('old Monthly order history still displays in Orders/Admin after plan removal', async () => {
+  const old = { id:'GS-OLD1', planId:'premium-monthly', productId:'tg-premium',
+    productName:'Telegram Premium', planLabel:'Monthly', period:'month',
+    basePaise:31900, discountPercent:70, discountPaise:22330, payablePaise:9570,
+    firstPurchaseApplied:true, status:'approved', at:'2026-12-20T07:03:55.000Z',
+    telegramUserId:'demo-user', customerTelegram:'@buyer', deliveryTarget:'@buyer',
+    deliveryNote:'', paymentMethod:'wallet', walletRefunded:false,
+    statusHistory:[{status:'pending_payment',at:'2026-12-20T07:03:55.000Z'}] };
+  await withServer({ seed:{orders:[old],wallets:{},deposits:[]} }, async (base) => {
+    const boot = await api(base, 'GET', '/api/bootstrap');
+    assert.equal(boot.json.orders[0].planLabel, 'Monthly');
+    assert.equal(boot.json.orders[0].payablePaise, 9570);
+    assert.equal(boot.json.orders[0].statusLabel, 'Approved — delivery within 7 days');
+    assert.equal(boot.json.admin.orders[0].planLabel, 'Monthly');
+    assert.equal(boot.json.prices['premium-monthly'], undefined);
+    assert.equal(boot.json.prices['premium-half-yearly'].payablePaise, 119950);
   });
 });

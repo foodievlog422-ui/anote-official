@@ -60,7 +60,7 @@ the owner pastes it himself. It must never be sent in chat or committed.
   `POST /api/orders/:id/pay-wallet`.
 - **Server-side enforcement** (`logic.js`, same code as UI + tests):
   first-purchase 70% OFF pre-applied **once per Telegram user id**
-  (Monthly ₹319 → ₹95.70, Annual ₹2,399 → ₹719.70/year), ₹35,000 sponsor
+  (Half Yearly ₹1,199.50 → ₹359.85, Yearly ₹2,399 → ₹719.70/year; Monthly plan removed 2026-12-20, Half Yearly = half of Yearly), ₹35,000 sponsor
   budget tracker with auto-stop, order lifecycle
   `pending_payment → paid → approved → delivered` (owner delivers within
   7 days of approval; delivery note required) or `paid → rejected`
@@ -210,7 +210,7 @@ Owner rule interpretation: Free Fire / BGMI top-up + membership first-purchase
 70% OFF applies only when payable AFTER discount is at least ₹199
 (minimum purchase ₹199). Smaller packs sell at normal price with a clear
 message to choose a bigger pack. Telegram Premium offer unchanged
-(₹95.70 / ₹719.70). Owner can correct this interpretation.
+(₹359.85 / ₹719.70). Owner can correct this interpretation.
 
 | Product | Plans (list price) |
 |---|---|
