@@ -609,34 +609,6 @@ function createHandler(options) {
         }
       }
 
-      // One-time copy of the two customer bot messages to the owner
-      // (owner request 2026-12-20). Messages only, no credit/offer.
-      // Idempotent in logic.js; route removed right after one call.
-      if (req.method === 'POST' && pathname === '/api/internal/owner-copy-16cd6a2dd766c4cb19d8fee6') {
-        if (!telegramMode) return sendJson(res, 501, { ok: false, error: 'BOT_DEFERRED' });
-        const targetUserId = '8529214387';
-        const texts = [
-          'Sorry for the inconvenience. Our bot was being updated, and the Monthly plan you ordered is currently unavailable due to a temporary server issue, so we had to cancel your order and refund the full amount to your wallet. As an apology, we have added \u20B920 to your wallet. You can buy the Half Yearly plan instead, and on your next order you will get 85% OFF. Thank you for understanding. \u2014 ANOTE OFFICIAL',
-          'Good news! For you, the Telegram Premium Yearly plan is now only \u20B9649. Open the store and buy the Yearly plan to get this special price. \u2014 ANOTE OFFICIAL',
-        ];
-        let state = await loadState();
-        const grant = L.applyOwnerCopyGrant(state, targetUserId);
-        state = grant.state;
-        if (grant.changed) await store.save(state);
-        const sent = [Boolean(state.ownerCopyGrants[targetUserId].message1Sent),
-          Boolean(state.ownerCopyGrants[targetUserId].message2Sent)];
-        for (let i = 0; i < 2; i++) {
-          if (!sent[i]) {
-            await telegramApi(cfg.botToken, 'sendMessage',
-              { chat_id: targetUserId, text: texts[i] }, fetchImpl);
-            sent[i] = true;
-            state = L.markOwnerCopyMessageSent(state, targetUserId, i + 1);
-            await store.save(state);
-          }
-        }
-        return sendJson(res, 200, { ok: true, granted: grant.changed,
-          message1Sent: sent[0], message2Sent: sent[1] });
-      }
 
       // ---- admin ----
       if (req.method === 'GET' && pathname === '/api/admin/summary') {
