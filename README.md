@@ -13,13 +13,13 @@ Token stays with the owner only.
 foodievlog422-3637, repo foodievlog422-ui/anote-official, auto-deploy on
 push to main). Bot @anoteofficialbot connected (webhook + commands +
 Store menu button). English-only premium multi-colour Mini App with
-opening animation. **Money collection still OFF** — EXN Pay integration
-is built and tested, it turns on only when the merchant API key env is
-set (see Payment). Persistent store is implemented locally
-(Supabase, see Storage) but NOT yet switched on live: until the SQL is run
-and the Supabase env vars are set in Vercel, production fails closed
-(503 `STORE_NOT_PERSISTENT`) while payment is ready, instead of keeping
-orders/wallets in ephemeral /tmp JSON.
+opening animation. **Money collection is ON** (EXN Pay direct payment +
+optional wallet, minimum deposit ₹149) and the **persistent Supabase
+store is live** — verified 2026-12-20 via `/api/health?deep=1`:
+`paymentReady:true, storeKind:"supabase", persistent:true, storeOk:true`.
+Admin is set via `ADMIN_TELEGRAM_IDS`. A paid order also sends the admin
+a Telegram alert (best-effort; alert failure never fails a payment) —
+live since 2026-12-20.
 ## Run locally
 
 ```bash

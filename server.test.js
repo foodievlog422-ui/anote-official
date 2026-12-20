@@ -849,3 +849,38 @@ test('old Monthly order history still displays in Orders/Admin after plan remova
   });
 });
 
+test('paid order alerts admin on Telegram; alert failure never fails payment', async () => {
+  const token = '123456:test-token';
+  const calls = [];
+  let failAlert = false;
+  const fakeFetch = async (url, opts) => {
+    calls.push({ url, body: JSON.parse(opts.body) });
+    if (failAlert) throw new Error('telegram down');
+    return { ok: true, status: 200, json: async () => ({ ok: true, result: {} }) };
+  };
+  const cfg = { botToken: token, adminTelegramIds: ['999'],
+    publicUrl: 'https://example.invalid' };
+  const seed = { orders: [], wallets: { '111': 200000 }, deposits: [] };
+  await withServer({ config: cfg, fetchImpl: fakeFetch, seed }, async (base) => {
+    const h111 = { 'x-telegram-init-data': initDataFor({ id: 111, username: 'u111' }, token) };
+    const made = await api(base, 'POST', '/api/orders', {
+      planId: 'premium-annual', customerTelegram: '@u111',
+      deliveryTarget: '@u111', paymentMethod: 'wallet',
+    }, h111);
+    assert.equal(made.status, 201);
+    assert.equal(made.json.order.status, 'paid');
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].url.endsWith('/sendMessage'));
+    assert.equal(calls[0].body.chat_id, '999');
+    assert.ok(calls[0].body.text.includes(made.json.order.id));
+    assert.ok(calls[0].body.text.includes('Rs.719.70'));
+    assert.ok(calls[0].body.text.includes('Admin tab'));
+    // Telegram down: a second paid order still succeeds.
+    failAlert = true;
+    const second = await api(base, 'POST', '/api/orders', {
+      planId: 'premium-half-yearly', deliveryTarget: '@u111', paymentMethod: 'wallet',
+    }, h111);
+    assert.equal(second.status, 201);
+    assert.equal(second.json.order.status, 'paid');
+  });
+});

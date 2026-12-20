@@ -98,6 +98,30 @@ function createHandler(options) {
     return { state: next, order: orders.find((x) => x.id === order.id), payment };
   }
 
+  // Best-effort owner alert: a paid order must not sit unseen until the
+  // owner happens to open the Admin tab. Sent only to ADMIN_TELEGRAM_IDS
+  // via the bot; a Telegram failure never fails the customer's payment
+  // (the order is already saved before this runs).
+  async function notifyAdminsPaidOrder(order) {
+    if (!telegramMode || !order || order.status !== 'paid') return;
+    const admins = (cfg.adminTelegramIds || []).map(String).filter(Boolean);
+    if (!admins.length) return;
+    const text =
+      'New paid order — ANOTE OFFICIAL\n' +
+      order.id + ' — ' + order.productName + ' (' + order.planLabel + ')\n' +
+      'Amount paid: Rs.' + (order.payablePaise / 100).toFixed(2) +
+      ' (' + (order.paymentMethod || 'paid') + ')\n' +
+      'Customer: ' + (order.customerTelegram || order.telegramUserId) + '\n' +
+      'Delivery target: ' + (order.deliveryTarget || '-') + '\n' +
+      'Open the store Admin tab to Approve or Reject.';
+    for (const adminId of admins) {
+      try {
+        await telegramApi(cfg.botToken, 'sendMessage',
+          { chat_id: adminId, text }, fetchImpl);
+      } catch (e) { /* alert only; payment already recorded */ }
+    }
+  }
+
   // Apply a final EXN Pay verdict to a pending order (idempotent).
   async function applyPaymentVerdict(state, order, txnStatus, utr) {
     if (order.status !== 'pending_payment') return { state, order, changed: false };
@@ -110,7 +134,9 @@ function createHandler(options) {
       : x));
     const next = { ...result.state, orders };
     await store.save(next);
-    return { state: next, order: orders.find((x) => x.id === order.id), changed: true };
+    const saved = orders.find((x) => x.id === order.id);
+    if (saved.status === 'paid') await notifyAdminsPaidOrder(saved);
+    return { state: next, order: saved, changed: true };
   }
 
   // Returns { user, isAdmin } or sends an error response and returns null.
@@ -351,6 +377,7 @@ function createHandler(options) {
           try {
             const paid = L.payOrderWithWallet(made.state, made.order.id, String(auth.user.id));
             await store.save(paid.state);
+            await notifyAdminsPaidOrder(paid.order);
             return sendJson(res, 201, {
               ok: true,
               order: publicOrder(paid.order),
@@ -454,6 +481,7 @@ function createHandler(options) {
         try {
           const paid = L.payOrderWithWallet(state, order.id, String(auth.user.id));
           await store.save(paid.state);
+          await notifyAdminsPaidOrder(paid.order);
           return sendJson(res, 200, {
             ok: true, order: publicOrder(paid.order),
             wallet: walletInfo(paid.state, String(auth.user.id)),
