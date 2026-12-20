@@ -13,7 +13,7 @@ async function withServer(overrides, fn) {
   const cfg = Object.assign(loadConfig({}), (overrides && overrides.config) || {});
   const server = createServer({
     config: cfg,
-    store: createMemoryStore(),
+    store: (overrides && overrides.store) || createMemoryStore(overrides && overrides.seed),
     fetchImpl: overrides && overrides.fetchImpl,
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -45,10 +45,13 @@ test('health + catalog: demo mode, ANOTE OFFICIAL, payment disabled, unpriced st
     assert.equal(health.json.botName, 'ANOTE OFFICIAL');
     const cat = await api(base, 'GET', '/api/catalog');
     assert.equal(cat.json.payment.ready, false);
-    for (const id of ['ff-diamonds', 'bgmi-uc', 'amazon-pay', 'flipkart']) {
+    for (const id of ['ff-diamonds','ff-membership','bgmi-uc','bgmi-membership']) {
       const p = cat.json.catalog.find((x) => x.id === id);
-      assert.equal(p.buyable, false, id);
-      assert.equal(p.plans.length, 0, id);
+      assert.equal(p.buyable, true, id); assert.ok(p.plans.length >= 2, id);
+    }
+    for (const id of ['amazon-pay', 'flipkart']) {
+      const p = cat.json.catalog.find((x) => x.id === id);
+      assert.equal(p.buyable, false, id); assert.equal(p.plans.length, 0, id);
     }
   });
 });
@@ -68,21 +71,19 @@ test('bootstrap demo: demo user clearly marked, server prices 95.70 / 719.70, bu
 });
 
 test('order lifecycle via API + delivery note required + second order full price', async () => {
-  await withServer(null, async (base) => {
+  await withServer({ seed:{orders:[],wallets:{'demo-user':100000},deposits:[]} }, async (base) => {
     const made = await api(base, 'POST', '/api/orders', {
-      planId: 'premium-annual', customerTelegram: '@buyer', deliveryTarget: '@buyer',
+      planId: 'premium-annual', customerTelegram: '@buyer', deliveryTarget: '@buyer', paymentMethod:'wallet',
     });
     assert.equal(made.status, 201);
-    assert.equal(made.json.order.status, 'pending_payment');
+    assert.equal(made.json.order.status, 'paid');
     assert.equal(made.json.order.payablePaise, 71970);
-    assert.equal(made.json.payment.ready, false);
     const id = made.json.order.id;
 
     const fwd = await api(base, 'GET', '/api/admin/orders/' + id + '/forward');
     assert.ok(fwd.json.text.includes('ANOTE OFFICIAL'));
     assert.ok(fwd.json.text.includes(id));
 
-    assert.equal((await api(base, 'POST', '/api/admin/orders/' + id + '/status', { status: 'paid' })).status, 200);
     const approved = await api(base, 'POST', '/api/admin/orders/' + id + '/approve', {});
     assert.equal(approved.status, 200);
     assert.equal(approved.json.order.status, 'approved');
@@ -127,7 +128,7 @@ test('order validation: missing delivery target + unknown/unpriced plan rejected
   await withServer(null, async (base) => {
     assert.equal((await api(base, 'POST', '/api/orders', { planId: 'premium-monthly' })).status, 400);
     assert.equal((await api(base, 'POST', '/api/orders',
-      { planId: 'ff-diamonds', deliveryTarget: '12345' })).status, 400);
+      { planId: 'amazon-pay', deliveryTarget: '12345' })).status, 400);
     assert.equal((await api(base, 'POST', '/api/orders',
       { planId: 'nope', deliveryTarget: '@b' })).status, 400);
   });
@@ -412,7 +413,7 @@ test('payment gating: no API key -> paymentReady false, /pay 501', async () => {
 });
 
 test('admin approve/reject API: only paid, reject releases + refundPending', async () => {
-  await withServer(null, async (base) => {
+  await withServer({ seed:{orders:[],wallets:{'demo-user':100000},deposits:[]} }, async (base) => {
     const made = await api(base, 'POST', '/api/orders', {
       planId: 'premium-monthly', customerTelegram: '@buyer', deliveryTarget: '@buyer',
     });
@@ -420,12 +421,12 @@ test('admin approve/reject API: only paid, reject releases + refundPending', asy
     // Cannot decide before payment.
     assert.equal((await api(base, 'POST', '/api/admin/orders/' + id + '/approve', {})).status, 409);
     assert.equal((await api(base, 'POST', '/api/admin/orders/' + id + '/reject', {})).status, 409);
-    await api(base, 'POST', '/api/admin/orders/' + id + '/status', { status: 'paid' });
+    assert.equal((await api(base, 'POST', '/api/orders/' + id + '/pay-wallet', {})).status, 200);
     const rejected = await api(base, 'POST', '/api/admin/orders/' + id + '/reject', {});
     assert.equal(rejected.status, 200);
     assert.equal(rejected.json.order.status, 'rejected');
     assert.equal(rejected.json.order.statusLabel, 'Rejected');
-    assert.equal(rejected.json.order.refundPending, true);
+    assert.equal(rejected.json.order.refundPending, false); // wallet auto-refund
     assert.equal(rejected.json.budget.heldPaise, 0);
     // Idempotent reject; approve after reject refused; eligibility restored.
     assert.equal((await api(base, 'POST', '/api/admin/orders/' + id + '/reject', {})).status, 200);
@@ -598,4 +599,27 @@ test('reject wallet-paid order: balance auto-refunded, refundPending false; EXN 
     assert.equal(rej2.json.order.refundPending, true);
     assert.equal((await api(base, 'GET', '/api/wallet')).json.wallet.balancePaise, 14900);
   });
+});
+
+test('unpaid order: not in admin, admin cannot mark paid/approve/deliver, customer cancel', async () => {
+  await withServer(null, async (base) => {
+    const made=await api(base,'POST','/api/orders',{planId:'ff-1060',deliveryTarget:'123456789 · India'});
+    assert.equal(made.json.order.status,'pending_payment');
+    assert.equal(made.json.order.payablePaise,24000);
+    const id=made.json.order.id;
+    const admin=await api(base,'GET','/api/admin/orders');
+    assert.equal(admin.json.orders.some(o=>o.id===id),false);
+    const boot=await api(base,'GET','/api/bootstrap');
+    assert.equal(boot.json.admin.orders.some(o=>o.id===id),false);
+    assert.equal(boot.json.orders[0].statusLabel,'Payment pending — order not placed yet');
+    assert.equal(boot.json.orders[0].placed,false);
+    assert.equal((await api(base,'POST','/api/admin/orders/'+id+'/status',{status:'paid'})).status,409);
+    assert.equal((await api(base,'POST','/api/admin/orders/'+id+'/approve',{})).status,409);
+    assert.equal((await api(base,'POST','/api/admin/orders/'+id+'/status',{status:'delivered',deliveryNote:'done'})).status,409);
+    assert.equal((await api(base,'POST','/api/orders/'+id+'/cancel',{})).status,200);
+  });
+});
+test('bot /id replies numeric Telegram ID in English', () => {
+  const r=buildBotReply({message:{chat:{id:9},from:{id:424242},text:'/id'}},{botName:'ANOTE OFFICIAL'});
+  assert.ok(r.text.includes('Your Telegram ID is: 424242'));
 });

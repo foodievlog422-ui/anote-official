@@ -25,6 +25,10 @@
     // Owner decision 2026-12-20: wallet deposit minimum Rs.149. Deposit is
     // OPTIONAL — direct EXN Pay per order stays available, never a gate.
     minWalletDepositPaise: 14900,
+    // Owner 2026-12-20: FF/BGMI first-purchase 70% OFF only when payable
+    // AFTER discount >= Rs.199 (minimum purchase). Premium unchanged.
+    gameOfferMinPayablePaise: 19900,
+    pendingPaymentExpiryMs: 30*60*1000,
   };
   const MIN_WALLET_DEPOSIT_PAISE = CONFIG.minWalletDepositPaise;
 
@@ -46,22 +50,29 @@
     };
   }
 
-  // Only Telegram Premium prices are confirmed by the owner (2026-12-19
-  // screenshot). Other products have no plans on purpose — the UI must show
-  // "Price coming soon" and must not sell them.
+  // Prices researched 2026-12-20 (India): FF diamonds/memberships and
+  // BGMI UC/Prime — sources in README. Premium owner-confirmed.
   const CATALOG = [
-    {
-      id: 'tg-premium', category: 'telegram', name: 'Telegram Premium', tag: 'TG',
-      note: 'Gift delivery to your username', buyable: true,
-      plans: [
-        { id: 'premium-annual', label: 'Annual', period: 'year', pricePaise: 239900 },
-        { id: 'premium-monthly', label: 'Monthly', period: 'month', pricePaise: 31900 },
-      ],
-    },
-    { id: 'ff-diamonds', category: 'freefire', name: 'Free Fire Diamonds', tag: 'FF', note: 'UID top-up · All servers', buyable: false, plans: [] },
-    { id: 'bgmi-uc', category: 'bgmi', name: 'BGMI UC', tag: 'UC', note: 'Player ID top-up', buyable: false, plans: [] },
-    { id: 'amazon-pay', category: 'giftcards', name: 'Amazon Pay Gift Card', tag: 'AP', note: 'Gift card code delivery', buyable: false, plans: [] },
-    { id: 'flipkart', category: 'giftcards', name: 'Flipkart Gift Card', tag: 'FK', note: 'Gift card code delivery', buyable: false, plans: [] },
+    { id:'tg-premium',category:'telegram',name:'Telegram Premium',tag:'TG',note:'Gift delivery to your username',buyable:true,deliveryLabel:'Delivery target — username to receive Premium',deliveryPlaceholder:'@username',plans:[
+      {id:'premium-annual',label:'Annual',period:'year',pricePaise:239900},
+      {id:'premium-monthly',label:'Monthly',period:'month',pricePaise:31900}]},
+    { id:'ff-diamonds',category:'freefire',name:'Free Fire Diamonds',tag:'FF',note:'UID top-up · All servers',buyable:true,gameOfferMin:true,deliveryLabel:'Free Fire UID + server (e.g. 123456789 · India)',deliveryPlaceholder:'UID · Server',plans:[
+      {id:'ff-100',label:'100 Diamonds',pricePaise:8000},{id:'ff-310',label:'310 Diamonds',pricePaise:25000},
+      {id:'ff-520',label:'520 Diamonds',pricePaise:40000},{id:'ff-1060',label:'1,060 Diamonds',pricePaise:80000},
+      {id:'ff-2180',label:'2,180 Diamonds',pricePaise:160000},{id:'ff-5600',label:'5,600 Diamonds',pricePaise:400000}]},
+    { id:'ff-membership',category:'freefire',name:'Free Fire Membership',tag:'FF',note:'Weekly / Monthly · UID delivery',buyable:true,gameOfferMin:true,deliveryLabel:'Free Fire UID + server (e.g. 123456789 · India)',deliveryPlaceholder:'UID · Server',plans:[
+      {id:'ff-weekly-lite',label:'Weekly Lite Membership',pricePaise:4900},
+      {id:'ff-weekly',label:'Weekly Membership',pricePaise:15900},
+      {id:'ff-monthly',label:'Monthly Membership',pricePaise:79900}]},
+    { id:'bgmi-uc',category:'bgmi',name:'BGMI UC',tag:'UC',note:'Player ID top-up',buyable:true,gameOfferMin:true,deliveryLabel:'BGMI Player ID',deliveryPlaceholder:'Player ID',plans:[
+      {id:'bgmi-66',label:'60 + 6 Bonus UC',pricePaise:7500},{id:'bgmi-360',label:'300 + 60 Bonus UC',pricePaise:38000},
+      {id:'bgmi-720',label:'600 + 120 Bonus UC',pricePaise:75000},{id:'bgmi-1950',label:'1,500 + 450 Bonus UC',pricePaise:190000},
+      {id:'bgmi-4050',label:'3,000 + 1,050 Bonus UC',pricePaise:380000},{id:'bgmi-8400',label:'6,000 + 2,400 Bonus UC',pricePaise:750000}]},
+    { id:'bgmi-membership',category:'bgmi',name:'BGMI Membership',tag:'UC',note:'Prime / Prime Plus · Player ID delivery',buyable:true,gameOfferMin:true,deliveryLabel:'BGMI Player ID',deliveryPlaceholder:'Player ID',plans:[
+      {id:'bgmi-prime',label:'Prime (1 Month)',pricePaise:8900},
+      {id:'bgmi-prime-plus',label:'Prime Plus (1 Month)',pricePaise:44900}]},
+    { id:'amazon-pay',category:'giftcards',name:'Amazon Pay Gift Card',tag:'AP',note:'Gift card code delivery',buyable:false,plans:[]},
+    { id:'flipkart',category:'giftcards',name:'Flipkart Gift Card',tag:'FK',note:'Gift card code delivery',buyable:false,plans:[]},
   ];
 
   // Owner flow 2026-12-20: customer pays directly per order (NO wallet
@@ -71,7 +82,7 @@
   // eligibility released. 'sent_to_team' is legacy only.
   const ORDER_STATUSES = ['pending_payment', 'paid', 'approved', 'rejected', 'sent_to_team', 'delivered', 'refunded', 'failed', 'cancelled'];
   const STATUS_LABEL = {
-    pending_payment: 'Pending payment',
+    pending_payment: 'Payment pending — order not placed yet',
     paid: 'Paid — awaiting approval',
     approved: 'Approved — delivery within 7 days',
     rejected: 'Rejected',
@@ -179,8 +190,17 @@
   }
 
   // Can the 70% offer apply to this plan right now (user + budget)?
-  function canApplyFirstPurchase(state, plan, config, userId) {
+  function canApplyFirstPurchase(state, plan, config, userId, product) {
     if (!isFirstPurchaseEligible(state, userId)) return { ok: false, reason: 'already_used' };
+    const cfg0 = Object.assign({}, CONFIG, config || {});
+    if (product && product.gameOfferMin) {
+      const payable = priceFor(plan, true, config).payablePaise;
+      if (payable < cfg0.gameOfferMinPayablePaise) {
+        return { ok:false, reason:'below_minimum', payablePaise:payable,
+          minPayablePaise:cfg0.gameOfferMinPayablePaise,
+          message:'70% OFF needs a minimum purchase of ₹199 after discount. This pack is too small for the offer — please choose a bigger pack.' };
+      }
+    }
     const subsidy = priceFor(plan, true, config).discountPaise;
     if (budgetSummary(state, config).remainingPaise < subsidy) {
       return { ok: false, reason: 'budget_exhausted', subsidyPaise: subsidy };
@@ -194,7 +214,7 @@
     if (!found.product.buyable) {
       throw new Error('draftOrder: product is not buyable yet: ' + found.product.id);
     }
-    const offer = canApplyFirstPurchase(state, found.plan, config, userId);
+    const offer = canApplyFirstPurchase(state, found.plan, config, userId, found.product);
     const price = priceFor(found.plan, offer.ok, config);
     return Object.assign(
       {
@@ -203,7 +223,8 @@
         productName: found.product.name,
         planLabel: found.plan.label,
         period: found.plan.period,
-        offerReason: offer.reason,
+        offerReason: offer.reason, offerMessage: offer.message || '',
+        gameOfferMin: Boolean(found.product.gameOfferMin),
       },
       price
     );
@@ -219,6 +240,21 @@
         (o) => o.firstPurchaseApplied && ['paid', 'approved', 'sent_to_team', 'delivered'].includes(o.status)
       ),
     };
+  }
+
+  // Auto-expire unpaid checkouts: reserve + eligibility released.
+  function expirePendingOrders(state, nowMs, config) {
+    const cfg = Object.assign({}, CONFIG, config || {});
+    const now = nowMs == null ? Date.now() : nowMs;
+    let changed=false;
+    const orders=ordersOf(state).map(o=>{
+      if(o.status!=='pending_payment') return o;
+      const at=Date.parse(o.at||''); if(!Number.isFinite(at)||now-at<cfg.pendingPaymentExpiryMs) return o;
+      changed=true;
+      return Object.assign({},o,{status:'cancelled',cancelReason:'payment_expired',
+        statusHistory:(o.statusHistory||[]).concat({status:'cancelled',at:new Date(now).toISOString()})});
+    });
+    return {state:changed?syncState(orders,state):state,changed};
   }
 
   // Create a real order in pending_payment. Its first-purchase subsidy is
@@ -423,7 +459,7 @@
     ORDER_STATUSES, STATUS_LABEL, statusLabel,
     paymentSetup, findPlan, priceFor, createState,
     isFirstPurchaseEligible, budgetSummary, canApplyFirstPurchase,
-    draftOrder, createOrder, setOrderStatus, applyOrderOutcome,
+    draftOrder, createOrder, expirePendingOrders, setOrderStatus, applyOrderOutcome,
     walletBalancePaise, validateWalletDeposit, createDeposit,
     applyDepositVerdict, payOrderWithWallet,
     formatOrderForTeam, formatINR,

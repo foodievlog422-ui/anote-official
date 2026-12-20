@@ -120,6 +120,12 @@ function createHandler(options) {
     return auth;
   }
 
+  function loadState() {
+    const raw = store.load();
+    const exp = L.expirePendingOrders(raw);
+    if (exp.changed) store.save(exp.state);
+    return exp.state;
+  }
   function ownOrders(state, userId) {
     return state.orders.filter((ord) => String(ord.telegramUserId) === String(userId));
   }
@@ -141,6 +147,7 @@ function createHandler(options) {
       ...ord,
       statusLabel: L.statusLabel(ord.status),
       refundPending: ord.status === 'rejected' && ord.paymentMethod !== 'wallet',
+      placed: ord.status !== 'pending_payment',
     };
   }
   function walletInfo(state, userId) {
@@ -215,7 +222,7 @@ function createHandler(options) {
       if (req.method === 'GET' && pathname === '/api/bootstrap') {
         const auth = authenticate(req, res);
         if (!auth) return;
-        const state = store.load();
+        const state = loadState();
         const userId = String(auth.user.id);
         const monthly = L.findPlan('premium-monthly').plan;
         const offer = L.canApplyFirstPurchase(state, monthly, lcfg, userId);
@@ -239,7 +246,7 @@ function createHandler(options) {
           orders: ownOrders(state, userId).map(publicOrder),
           admin: auth.isAdmin
             ? {
-                orders: state.orders.map(publicOrder),
+                orders: state.orders.filter(o=>o.status!=='pending_payment').map(publicOrder),
                 budget: L.budgetSummary(state, lcfg),
                 teamDestinationSet: Boolean(cfg.teamDestination),
               }
@@ -250,7 +257,7 @@ function createHandler(options) {
       if (req.method === 'GET' && pathname === '/api/orders') {
         const auth = authenticate(req, res);
         if (!auth) return;
-        const state = store.load();
+        const state = loadState();
         return sendJson(res, 200, { ok: true, orders: ownOrders(state, String(auth.user.id)).map(publicOrder) });
       }
 
@@ -264,7 +271,7 @@ function createHandler(options) {
         }
         const customerTelegram = String(body.customerTelegram || '').trim() ||
           (auth.user.username ? '@' + auth.user.username : '');
-        const state = store.load();
+        const state = loadState();
         let made;
         try {
           made = L.createOrder(state, String(body.planId || ''), {
@@ -315,7 +322,7 @@ function createHandler(options) {
             ok: true,
             order: made.order,
             payment: setup,
-            paymentError: 'Payment page could not be created right now. Your order is saved — please tap Pay now in the Orders tab to try again.',
+            paymentError: 'Payment page could not be created right now. Your order is not placed yet — please tap Pay now in the Orders tab to try again.',
           });
         }
       }
@@ -328,7 +335,7 @@ function createHandler(options) {
         if (!exnPayReady(cfg.payment)) {
           return sendJson(res, 501, { ok: false, error: 'PAYMENT_NOT_READY', message: 'Payment setup is pending. Please do not send payment yet.' });
         }
-        const state = store.load();
+        const state = loadState();
         const order = state.orders.find((x) => x.id === payMatch[1]);
         if (!order || String(order.telegramUserId) !== String(auth.user.id)) {
           return sendJson(res, 404, { ok: false, error: 'ORDER_NOT_FOUND' });
@@ -356,7 +363,7 @@ function createHandler(options) {
         if (!exnPayReady(cfg.payment)) {
           return sendJson(res, 501, { ok: false, error: 'PAYMENT_NOT_READY', message: 'Payment setup is pending.' });
         }
-        const state = store.load();
+        const state = loadState();
         const order = state.orders.find((x) => x.id === payStatusMatch[1]);
         if (!order || String(order.telegramUserId) !== String(auth.user.id)) {
           return sendJson(res, 404, { ok: false, error: 'ORDER_NOT_FOUND' });
@@ -376,7 +383,7 @@ function createHandler(options) {
       if (req.method === 'POST' && payWalletMatch) {
         const auth = authenticate(req, res);
         if (!auth) return;
-        const state = store.load();
+        const state = loadState();
         const order = state.orders.find((x) => x.id === payWalletMatch[1]);
         if (!order || String(order.telegramUserId) !== String(auth.user.id)) {
           return sendJson(res, 404, { ok: false, error: 'ORDER_NOT_FOUND' });
@@ -400,7 +407,7 @@ function createHandler(options) {
       if (req.method === 'GET' && pathname === '/api/wallet') {
         const auth = authenticate(req, res);
         if (!auth) return;
-        return sendJson(res, 200, { ok: true, wallet: walletInfo(store.load(), String(auth.user.id)) });
+        return sendJson(res, 200, { ok: true, wallet: walletInfo(loadState(), String(auth.user.id)) });
       }
 
       if (req.method === 'POST' && pathname === '/api/wallet/deposit') {
@@ -417,7 +424,7 @@ function createHandler(options) {
         if (!exnPayReady(cfg.payment)) {
           return sendJson(res, 501, { ok: false, error: 'PAYMENT_NOT_READY', message: 'Payment setup is pending. Please do not send payment yet.' });
         }
-        const state = store.load();
+        const state = loadState();
         const made = L.createDeposit(state, String(auth.user.id), amountPaise, {
           id: 'WALLET-' + crypto.randomBytes(4).toString('hex').toUpperCase(),
         });
@@ -446,7 +453,7 @@ function createHandler(options) {
         if (!exnPayReady(cfg.payment)) {
           return sendJson(res, 501, { ok: false, error: 'PAYMENT_NOT_READY', message: 'Payment setup is pending.' });
         }
-        const state = store.load();
+        const state = loadState();
         const deposit = (state.deposits || []).find((d) => d.id === depositPayMatch[1]);
         if (!deposit || String(deposit.telegramUserId) !== String(auth.user.id)) {
           return sendJson(res, 404, { ok: false, error: 'DEPOSIT_NOT_FOUND' });
@@ -473,7 +480,7 @@ function createHandler(options) {
         if (!exnPayReady(cfg.payment)) {
           return sendJson(res, 501, { ok: false, error: 'PAYMENT_NOT_READY', message: 'Payment setup is pending.' });
         }
-        const state = store.load();
+        const state = loadState();
         const deposit = (state.deposits || []).find((d) => d.id === depositStatusMatch[1]);
         if (!deposit || String(deposit.telegramUserId) !== String(auth.user.id)) {
           return sendJson(res, 404, { ok: false, error: 'DEPOSIT_NOT_FOUND' });
@@ -501,7 +508,7 @@ function createHandler(options) {
         const form = new URLSearchParams(raw);
         const orderId = form.get('order_id') || '';
         const status = String(form.get('status') || '').toUpperCase();
-        const state = store.load();
+        const state = loadState();
         const order = state.orders.find((x) => x.id === orderId);
         if (order && (status === 'SUCCESS' || status === 'FAILURE')) {
           // Amount guard: webhook amount is the base order amount in rupees.
@@ -525,7 +532,7 @@ function createHandler(options) {
       if (req.method === 'POST' && cancelMatch) {
         const auth = authenticate(req, res);
         if (!auth) return;
-        const state = store.load();
+        const state = loadState();
         const order = state.orders.find((x) => x.id === cancelMatch[1]);
         if (!order || String(order.telegramUserId) !== String(auth.user.id)) {
           return sendJson(res, 404, { ok: false, error: 'ORDER_NOT_FOUND' });
@@ -543,7 +550,7 @@ function createHandler(options) {
       if (req.method === 'GET' && pathname === '/api/admin/summary') {
         const auth = requireAdmin(req, res);
         if (!auth) return;
-        const state = store.load();
+        const state = loadState();
         return sendJson(res, 200, {
           ok: true,
           budget: L.budgetSummary(state, lcfg),
@@ -557,14 +564,14 @@ function createHandler(options) {
       if (req.method === 'GET' && pathname === '/api/admin/orders') {
         const auth = requireAdmin(req, res);
         if (!auth) return;
-        return sendJson(res, 200, { ok: true, orders: store.load().orders.map(publicOrder) });
+        return sendJson(res, 200, { ok: true, orders: loadState().orders.filter(o=>o.status!=='pending_payment').map(publicOrder) });
       }
 
       const forwardMatch = pathname.match(/^\/api\/admin\/orders\/([^/]+)\/forward$/);
       if (req.method === 'GET' && forwardMatch) {
         const auth = requireAdmin(req, res);
         if (!auth) return;
-        const order = store.load().orders.find((x) => x.id === forwardMatch[1]);
+        const order = loadState().orders.find((x) => x.id === forwardMatch[1]);
         if (!order) return sendJson(res, 404, { ok: false, error: 'ORDER_NOT_FOUND' });
         return sendJson(res, 200, { ok: true, text: L.formatOrderForTeam(order) });
       }
@@ -576,7 +583,7 @@ function createHandler(options) {
       if (req.method === 'POST' && decisionMatch) {
         const auth = requireAdmin(req, res);
         if (!auth) return;
-        const state = store.load();
+        const state = loadState();
         const existing = state.orders.find((x) => x.id === decisionMatch[1]);
         if (!existing) return sendJson(res, 404, { ok: false, error: 'ORDER_NOT_FOUND' });
         const target = decisionMatch[2] === 'approve' ? 'approved' : 'rejected';
@@ -601,9 +608,13 @@ function createHandler(options) {
         const auth = requireAdmin(req, res);
         if (!auth) return;
         const body = await readBody(req);
-        const state = store.load();
+        const state = loadState();
+        const wanted = String(body.status || '');
+        if (!['delivered','refunded','cancelled','failed'].includes(wanted)) {
+          return sendJson(res,409,{ok:false,error:'BAD_TRANSITION',message:'Orders become Paid only after confirmed payment. Admin cannot mark an unpaid order as paid, approved or delivered.'});
+        }
         try {
-          const result = L.setOrderStatus(state, statusMatch[1], String(body.status || ''), {
+          const result = L.setOrderStatus(state, statusMatch[1], wanted, {
             deliveryNote: String(body.deliveryNote || ''),
           });
           store.save(result.state);
@@ -634,7 +645,7 @@ function createHandler(options) {
           return sendJson(res, 403, { ok: false, error: 'BAD_WEBHOOK_SECRET' });
         }
         const update = await readBody(req);
-        const state = store.load();
+        const state = loadState();
         const reply = buildBotReply(update, {
           botName: cfg.botName,
           publicUrl: cfg.publicUrl,

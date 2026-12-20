@@ -85,7 +85,7 @@ test('normal discount is a config value (when owner decides, e.g. 10%)', () => {
 });
 
 test('unpriced products are not buyable and have no invented price', () => {
-  for (const id of ['ff-diamonds', 'bgmi-uc', 'amazon-pay', 'flipkart']) {
+  for (const id of ['amazon-pay', 'flipkart']) {
     const product = L.CATALOG.find((p) => p.id === id);
     assert.equal(product.buyable, false, id);
     assert.equal(product.plans.length, 0, id);
@@ -288,4 +288,26 @@ test('rejecting wallet-paid order refunds balance automatically once', () => {
   const refunded = L.setOrderStatus(again.state, 'GS-W3', 'refunded');
   assert.equal(L.walletBalancePaise(refunded.state, '111'), 14900);
   assert.equal(L.isFirstPurchaseEligible(refunded.state, '111'), true);
+});
+
+test('FF/BGMI 70% only when payable after discount >= Rs.199; Premium unchanged', () => {
+  const s = L.createState();
+  assert.equal(L.draftOrder(s,'ff-520').offerReason,'below_minimum');
+  assert.equal(L.draftOrder(s,'ff-520').payablePaise,40000);
+  assert.equal(L.draftOrder(s,'ff-1060').payablePaise,24000);
+  assert.equal(L.draftOrder(s,'ff-monthly').payablePaise,23970);
+  assert.equal(L.draftOrder(s,'bgmi-360').offerReason,'below_minimum');
+  assert.equal(L.draftOrder(s,'bgmi-720').payablePaise,22500);
+  assert.equal(L.draftOrder(s,'bgmi-prime-plus').offerReason,'below_minimum');
+  assert.equal(L.draftOrder(s,'premium-monthly').payablePaise,9570);
+});
+test('unpaid checkout expires 30m, releases budget+eligibility, cannot approve/deliver', () => {
+  const made=L.createOrder(L.createState(),'premium-monthly',{telegramUserId:'u1',deliveryTarget:'@x'},{at:'2026-12-20T00:00:00Z'});
+  assert.equal(L.statusLabel('pending_payment'),'Payment pending — order not placed yet');
+  assert.throws(()=>L.setOrderStatus(made.state,made.order.id,'approved'));
+  assert.throws(()=>L.setOrderStatus(made.state,made.order.id,'delivered',{deliveryNote:'done'}));
+  const exp=L.expirePendingOrders(made.state,Date.parse('2026-12-20T00:31:00Z'));
+  assert.equal(exp.changed,true); assert.equal(exp.state.orders[0].status,'cancelled');
+  assert.equal(L.budgetSummary(exp.state).heldPaise,0);
+  assert.equal(L.isFirstPurchaseEligible(exp.state,'u1'),true);
 });

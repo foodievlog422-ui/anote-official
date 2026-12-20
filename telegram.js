@@ -56,7 +56,7 @@ function signInitDataForTest(fields, botToken) {
 
 // Exact customer status wording (mirrors logic.js STATUS_LABEL).
 const STATUS_LABEL = {
-  pending_payment: 'Pending payment',
+  pending_payment: 'Payment pending — order not placed yet',
   paid: 'Paid — awaiting approval',
   approved: 'Approved — delivery within 7 days',
   rejected: 'Rejected',
@@ -89,6 +89,11 @@ function buildBotReply(update, ctx) {
         '70% OFF is pre-applied on your first order — no code needed.\n' +
         (c.publicUrl ? 'Tap the button below to open the store.' : 'The store is launching soon.'),
     }, openAppButton);
+  }
+  if (cmd === '/id') {
+    const uid = msg.from && msg.from.id != null ? String(msg.from.id) : 'unknown';
+    return Object.assign({ method:'sendMessage', chat_id:chatId,
+      text:'Your Telegram ID is: ' + uid }, openAppButton);
   }
   if (cmd === '/orders') {
     const orders = (c.ordersForUser && msg.from) ? c.ordersForUser(String(msg.from.id)) : [];
@@ -146,6 +151,7 @@ async function setupBot(cfg, fetchImpl) {
     commands: [
       { command: 'start', description: 'Open the store' },
       { command: 'orders', description: 'View your orders' },
+      { command: 'id', description: 'Your Telegram ID' },
       { command: 'help', description: 'Help' },
     ],
   }, fetchImpl);

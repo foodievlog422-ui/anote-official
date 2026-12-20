@@ -176,3 +176,30 @@ the owner's brand name, shown as ANOTE OFFICIAL / OFFICIAL STORE); no
 secret promo code; no invented prices, supplier or payment details;
 money collection stays OFF until the EXN Pay key env is set and the
 owner confirms delivery on a test order.
+
+## FF / BGMI prices + offer rule (2026-12-20)
+
+Owner rule interpretation: Free Fire / BGMI top-up + membership first-purchase
+70% OFF applies only when payable AFTER discount is at least ₹199
+(minimum purchase ₹199). Smaller packs sell at normal price with a clear
+message to choose a bigger pack. Telegram Premium offer unchanged
+(₹95.70 / ₹719.70). Owner can correct this interpretation.
+
+| Product | Plans (list price) |
+|---|---|
+| Free Fire Diamonds | 100 ₹80 · 310 ₹250 · 520 ₹400 · 1,060 ₹800 · 2,180 ₹1,600 · 5,600 ₹4,000 |
+| Free Fire Membership | Weekly Lite ₹49 · Weekly ₹159 · Monthly ₹799 |
+| BGMI UC | 60+6 ₹75 · 300+60 ₹380 · 600+120 ₹750 · 1,500+450 ₹1,900 · 3,000+1,050 ₹3,800 · 6,000+2,400 ₹7,500 |
+| BGMI Membership | Prime ₹89/mo · Prime Plus ₹449/mo |
+
+Sources checked 2026-12-20:
+- FF diamonds + weekly ₹159: https://www.appsapk.com/free-fire-max-top-up-india/ and https://freefirehub.com/diamonds
+- FF memberships Weekly Lite ₹49 / Weekly ₹159 / Monthly ₹799: https://www.maxinsupport.shop/2026/11/free-fire-max-membership-offers-monthly-weekly-lite-guide.html
+- BGMI UC packs: https://www.stanshop.co/blog/bgmi-uc-price-in-india and https://app.gamecreds.in/topup/bgmi
+- BGMI Prime ₹89 / Prime Plus ₹449 (Krafton App Store listing): https://apps.apple.com/in/app/bgmi-air/id6762590312
+
+Unpaid checkout = "Payment pending — order not placed yet": hidden from
+Admin actionable list, cannot be marked paid/approved/delivered by admin,
+auto-expires after 30 minutes releasing budget reserve + eligibility,
+customer can cancel. Order is placed only after confirmed payment
+(EXN Pay webhook/status or wallet deduction).

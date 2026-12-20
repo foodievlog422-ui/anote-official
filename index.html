@@ -521,7 +521,9 @@
   var META = {
     'tg-premium': { tile: 'tg', icon: 'star', accent: '#14b8a6', chip: 'TELEGRAM' },
     'ff-diamonds': { tile: 'ff', icon: 'diamond', accent: '#e4572e', chip: 'FREE FIRE' },
+    'ff-membership': { tile: 'ff', icon: 'star', accent: '#f97316', chip: 'FREE FIRE' },
     'bgmi-uc': { tile: 'bgmi', icon: 'target', accent: '#d97706', chip: 'BGMI' },
+    'bgmi-membership': { tile: 'bgmi', icon: 'star', accent: '#b45309', chip: 'BGMI' },
     'amazon-pay': { tile: 'amazon', icon: 'gift', accent: '#ea580c', chip: 'GIFT CARD' },
     'flipkart': { tile: 'flipkart', icon: 'bag', accent: '#2563eb', chip: 'GIFT CARD' }
   };
@@ -534,7 +536,7 @@
 
   var view = (location.hash || '#home').slice(1);
   if (['home', 'premium', 'orders', 'wallet', 'profile', 'admin'].indexOf(view) === -1) view = 'home';
-  var category = 'all', query = '', planId = 'premium-annual';
+  var category = 'all', query = '', planId = 'premium-annual', productId = 'tg-premium';
   var form = { customerTelegram: '', deliveryTarget: '' };
   var noteDraft = {};
   var serverMode = false, serverUser = null, isAdmin = true;
@@ -674,10 +676,12 @@
     var meta = META[p.id] || { tile: 'tg', icon: 'gift', accent: '#14b8a6' };
     var body;
     if (p.buyable) {
-      var draft = draftFor('premium-monthly');
-      body = '<div class="price">' + L.formatINR(draft.payablePaise) + '/month onwards' +
+      var cheapest = p.plans.slice().sort(function(a,b){return a.pricePaise-b.pricePaise;})[0];
+      var draft = draftFor(cheapest.id);
+      body = '<div class="price">' + L.formatINR(draft.payablePaise) + ' onwards' +
         (draft.firstPurchaseApplied ? ' <s>' + L.formatINR(draft.basePaise) + '</s>' : '') + '</div>' +
-        '<button class="btn" data-act="open-premium">Buy</button>';
+        (p.gameOfferMin ? '<div class="note">70% OFF on first purchase when payable is ₹199 or more after discount.</div>' : '') +
+        '<button class="btn" data-open-product="' + p.id + '">Buy</button>';
     } else {
       body = '<div><span class="soon">Price coming soon</span></div>' +
         '<button class="btn" disabled>Coming soon</button>';
@@ -700,8 +704,8 @@
       if (query && p.name.toLowerCase().indexOf(query.toLowerCase()) === -1) return false;
       return true;
     });
-    var featured = items.filter(function (p) { return p.buyable; });
-    var rest = items.filter(function (p) { return !p.buyable; });
+    var featured = items.filter(function (p) { return p.id === 'tg-premium'; });
+    var rest = items.filter(function (p) { return p.id !== 'tg-premium'; });
     var list = '';
     if (!items.length) {
       list = '<div class="empty">' + ICON.search + '<b>Nothing found</b>Try a different name.</div>';
@@ -729,11 +733,11 @@
       '<div class="radio">' + ICON.check + '</div><div>' +
       '<div class="name">' + esc(plan.label) +
       (plan.period === 'year' ? '<span class="best">BEST VALUE</span>' : '') + '</div>' +
-      '<div class="note"><s>' + L.formatINR(draft.basePaise) + '/' + plan.period + '</s> normal price</div>' +
+      '<div class="note"><s>' + L.formatINR(draft.basePaise) + (plan.period ? '/' + plan.period : '') + '</s> normal price</div>' +
       (draft.discountPaise > 0
         ? '<div class="save">You save ' + L.formatINR(draft.discountPaise) +
           (draft.firstPurchaseApplied ? ' (first purchase 70% OFF)' : '') + '</div>'
-        : '<div class="note">Normal price</div>') +
+        : draft.offerReason === 'below_minimum' ? '<div class="note" style="color:#fca5a5">70% OFF needs minimum ₹199 payable after discount — this pack is too small, choose a bigger pack.</div>' : '<div class="note">Normal price</div>') +
       '</div></div><div><div class="amt">' + L.formatINR(draft.payablePaise) + '<span style="font-size:12px;color:var(--muted);font-weight:800">/' + plan.period + '</span></div>' + perMonth +
       '</div></div></div>';
   }
@@ -750,23 +754,27 @@
   }
 
   function premiumView() {
-    var plans = L.CATALOG[0].plans;
+    var product = L.CATALOG.find(function(p){return p.id===productId;}) || L.CATALOG[0];
+    var plans = product.plans;
+    if (!plans.some(function(pl){return pl.id===planId;})) planId = plans[0].id;
     var draft = draftFor(planId);
+    var meta = META[product.id] || {};
     return '<button class="back" data-act="go-home">' + ICON.back + 'Back</button>' +
-      '<section class="premium-hero rise"><span class="tagchip">TELEGRAM</span>' +
-      '<h2>Telegram Premium</h2>' +
+      '<section class="premium-hero rise"><span class="tagchip">' + esc(meta.chip||'STORE') + '</span>' +
+      '<h2>' + esc(product.name) + '</h2>' +
       '<div class="note">Choose your plan. The discount is pre-applied at checkout — no code needed.</div></section>' +
       plans.map(planCard).join('') +
       '<label class="f">Your Telegram username / UID</label>' +
       '<input class="f" id="f-customer" placeholder="@username" value="' + esc(form.customerTelegram) + '">' +
-      '<label class="f">Delivery target — username to receive Premium</label>' +
-      '<input class="f" id="f-target" placeholder="@username" value="' + esc(form.deliveryTarget) + '">' +
+      '<label class="f">' + esc(product.deliveryLabel || 'Delivery target') + '</label>' +
+      '<input class="f" id="f-target" placeholder="' + esc(product.deliveryPlaceholder || '') + '" value="' + esc(form.deliveryTarget) + '">' +
       '<div class="summary">' +
-      '<div class="line"><span>Telegram Premium (' + esc(draft.planLabel) + ')</span><b>' + L.formatINR(draft.basePaise) + '</b></div>' +
+      '<div class="line"><span>' + esc(product.name) + ' (' + esc(draft.planLabel) + ')</span><b>' + L.formatINR(draft.basePaise) + '</b></div>' +
       (draft.discountPaise > 0
         ? '<div class="line"><span>' + (draft.firstPurchaseApplied ? 'First purchase discount' : 'Discount') +
           ' (' + draft.discountPercent + '%)</span><span class="off-amt">-' + L.formatINR(draft.discountPaise) + '</span></div>'
         : '<div class="line"><span>Discount</span><span>—</span></div>') +
+      (draft.offerReason === 'below_minimum' ? '<div class="line"><span style="color:#fca5a5">70% OFF needs minimum ₹199 payable after discount. This pack is too small for the offer — choose a bigger pack to get 70% OFF, or pay normal price.</span></div>' : '') +
       '<div class="total"><span>Total to pay</span><span>' + L.formatINR(draft.payablePaise) + '</span></div>' +
       '<div class="line"><span>Wallet balance</span><b>' + L.formatINR(walletBalance()) + '</b></div>' +
       '</div>' + paymentBox() +
@@ -795,9 +803,7 @@
         (o.deliveryNote ? '<br>Delivery note: ' + esc(o.deliveryNote) : '') + '</div>' +
         '<button class="btn ghost small" data-copy="' + esc(o.id) + '">' + ICON.copy + 'Copy order details</button>';
       if (o.status === 'pending_payment') {
-        html += '<button class="btn small" data-status="paid" data-id="' + esc(o.id) + '">Mark as Paid</button>' +
-          '<button class="btn ghost small" data-status="failed" data-id="' + esc(o.id) + '">Payment failed</button>' +
-          '<button class="btn ghost small" data-status="cancelled" data-id="' + esc(o.id) + '">Cancel</button>';
+        html += '<div class="note" style="margin-top:7px">Payment pending — order not placed yet. It cannot be approved or delivered until payment is confirmed.</div>';
       } else if (o.status === 'paid') {
         html += '<div class="note" style="margin-top:7px">Paid order waiting for your decision.</div>' +
           '<div class="decision-row">' +
@@ -828,13 +834,14 @@
     } else if (o.status === 'pending_payment' && serverMode) {
       var payReady = serverPayment && serverPayment.ready;
       if (payReady) {
-        html += '<div class="note" style="margin-top:7px">Pay the exact amount shown on the payment page — a few paise may be added for auto-verification.</div>' +
+        html += '<div class="note" style="margin-top:7px"><b>Payment pending — order not placed yet.</b> Your order is placed only after payment succeeds. Unpaid checkouts expire in 30 minutes.</div><div class="note" style="margin-top:7px">Pay the exact amount shown on the payment page — a few paise may be added for auto-verification.</div>' +
           (walletBalance() >= o.payablePaise
             ? '<button class="btn small" data-paywallet="' + esc(o.id) + '">Pay with wallet — ' + L.formatINR(o.payablePaise) + '</button>'
             : '<div class="note" style="margin-top:7px">Wallet balance ' + L.formatINR(walletBalance()) +
               ' is short by ' + L.formatINR(o.payablePaise - walletBalance()) + ' for this order.</div>') +
           '<button class="btn small" data-pay="' + esc(o.id) + '">Pay now with EXN Pay</button>' +
-          '<button class="btn ghost small" data-checkpay="' + esc(o.id) + '">I have paid — check status</button>';
+          '<button class="btn ghost small" data-checkpay="' + esc(o.id) + '">I have paid — check status</button>' +
+          '<button class="btn ghost small" data-cancelorder="' + esc(o.id) + '">Cancel checkout</button>';
       } else {
         html += '<div class="note" style="margin-top:7px">Payment setup is pending — please do not send payment yet.</div>';
       }
@@ -1122,10 +1129,27 @@
           }).catch(function (e) { toast(e.message); });
       });
     });
+    document.querySelectorAll('[data-open-product]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        productId = el.getAttribute('data-open-product');
+        var prod = L.CATALOG.find(function(p){return p.id===productId;});
+        if (prod && prod.plans.length) planId = prod.plans[0].id;
+        go('premium');
+      });
+    });
+    document.querySelectorAll('[data-cancelorder]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        var id = el.getAttribute('data-cancelorder');
+        if (!window.confirm('Cancel this unpaid checkout? No order will be placed.')) return;
+        apiFetch('/api/orders/' + encodeURIComponent(id) + '/cancel', { method:'POST', body:'{}' })
+          .then(function(){ return refreshBootstrap(); }).then(function(){ render(); toast('Checkout cancelled — no order was placed'); })
+          .catch(function(e){ toast(e.message); });
+      });
+    });
     document.querySelectorAll('[data-act]').forEach(function (el) {
       el.addEventListener('click', function () {
         var act = el.getAttribute('data-act');
-        if (act === 'open-premium') go('premium');
+        if (act === 'open-premium') { productId='tg-premium'; planId='premium-annual'; go('premium'); }
         else if (act === 'go-home') go('home');
         else if (act === 'go-wallet') go('wallet');
         else if (act === 'add-money') {
@@ -1156,7 +1180,7 @@
           var payWithWallet = act === 'create-order-wallet';
           form.customerTelegram = (document.getElementById('f-customer') || {}).value || '';
           form.deliveryTarget = (document.getElementById('f-target') || {}).value || '';
-          if (!form.deliveryTarget.trim()) { toast('Enter the delivery target username'); return; }
+          if (!form.deliveryTarget.trim()) { toast('Enter the delivery target'); return; }
           if (serverMode) {
             apiFetch('/api/orders', {
               method: 'POST',
@@ -1167,12 +1191,12 @@
                 if (payWithWallet) {
                   toast('Paid with wallet — waiting for approval');
                 } else if (r.payment && r.payment.paymentUrl) {
-                  toast('Order created: ' + r.order.id);
+                  toast('Payment pending — order not placed yet');
                   openPayment(r.payment.paymentUrl, r.payment.chargedAmount);
                 } else if (r.paymentError) {
                   toast(r.paymentError);
                 } else {
-                  toast('Order created: ' + r.order.id + ' — Pending payment');
+                  toast('Payment pending — order not placed yet');
                 }
               });
             }).catch(function (e) { toast(e.message); });
@@ -1189,7 +1213,7 @@
             } catch (e) { save(); toast(e.message); }
           } else {
             save();
-            toast('Order created: ' + made.order.id + ' — Pending payment');
+            toast('Payment pending — order not placed yet');
           }
           go('orders');
         }
