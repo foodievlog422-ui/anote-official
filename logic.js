@@ -40,11 +40,11 @@
 
   // Only Telegram Premium prices are confirmed by the owner (2026-12-19
   // screenshot). Other products have no plans on purpose — the UI must show
-  // "Price jald aa rahi hai" and must not sell them.
+  // "Price coming soon" and must not sell them.
   const CATALOG = [
     {
       id: 'tg-premium', category: 'telegram', name: 'Telegram Premium', tag: 'TG',
-      note: 'Username par gift delivery', buyable: true,
+      note: 'Gift delivery to your username', buyable: true,
       plans: [
         { id: 'premium-annual', label: 'Annual', period: 'year', pricePaise: 239900 },
         { id: 'premium-monthly', label: 'Monthly', period: 'month', pricePaise: 31900 },

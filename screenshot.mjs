@@ -19,7 +19,7 @@ for (const [hash, file] of [['home', 'home.png'], ['premium', 'premium-checkout.
     '--no-proxy-server', '--hide-scrollbars', '--window-size=390,844',
     '--virtual-time-budget=5000',
     '--screenshot=' + OUT + '/' + file,
-    'http://127.0.0.1:8931/#' + hash,
+    'http://127.0.0.1:8931/?nosplash#' + hash,
   ], { env, stdio: 'inherit', timeout: 70000 });
   console.log(file);
 }

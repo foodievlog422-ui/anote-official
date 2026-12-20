@@ -23,6 +23,8 @@ const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/index.html': ['index.html', 'text/html; charset=utf-8'],
   '/logic.js': ['logic.js', 'text/javascript; charset=utf-8'],
+  '/artwork.webp': ['artwork.webp', 'image/webp'],
+  '/artwork.png': ['artwork.png', 'image/png'],
 };
 
 function logicConfig(cfg) {
@@ -293,8 +295,7 @@ function createHandler(options) {
           return sendJson(res, 501, {
             ok: false,
             error: 'BOT_DEFERRED',
-            message: 'Bot token env me set nahi hai. Owner @BotFather se bot banakar ' +
-              'BOT_TOKEN deployment env me khud paste karega, tab webhook live hoga.',
+            message: 'Bot token is not set in the deployment environment yet.',
           });
         }
         if (cfg.webhookSecret &&

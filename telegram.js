@@ -63,26 +63,26 @@ function buildBotReply(update, ctx) {
   const cmd = msg.text.trim().split(/\s+/)[0].split('@')[0].toLowerCase();
   const botName = c.botName || 'ANOTE OFFICIAL';
   const openAppButton = c.publicUrl
-    ? { reply_markup: { inline_keyboard: [[{ text: 'Store kholo', web_app: { url: c.publicUrl } }]] } }
+    ? { reply_markup: { inline_keyboard: [[{ text: 'Open Store', web_app: { url: c.publicUrl } }]] } }
     : {};
   if (cmd === '/start') {
     return Object.assign({
       method: 'sendMessage',
       chat_id: chatId,
       text:
-        'Namaste! ' + botName + ' me swagat hai.\n' +
-        'Telegram Premium, Free Fire Diamonds, BGMI UC aur gift cards yahi milenge.\n' +
-        'Pehle order par 70% OFF pehle se applied hai, koi code nahi chahiye.\n' +
-        (c.publicUrl ? 'Neeche button dabakar store kholo.' : 'Store jald live hoga.'),
+        'Welcome to ' + botName + ' — Official Store.\n' +
+        'Telegram Premium, Free Fire Diamonds, BGMI UC and gift cards, all in one place.\n' +
+        '70% OFF is pre-applied on your first order — no code needed.\n' +
+        (c.publicUrl ? 'Tap the button below to open the store.' : 'The store is launching soon.'),
     }, openAppButton);
   }
   if (cmd === '/orders') {
     const orders = (c.ordersForUser && msg.from) ? c.ordersForUser(String(msg.from.id)) : [];
     const text = orders.length
-      ? 'Tumhare orders:\n' + orders.slice(-10).map((o) =>
+      ? 'Your orders:\n' + orders.slice(-10).map((o) =>
           o.id + ' — ' + o.productName + ' (' + o.planLabel + ') — ' + o.status.replace(/_/g, ' ')
         ).join('\n')
-      : 'Abhi tumhara koi order nahi hai. Store kholkar pehla order karo.';
+      : 'You have no orders yet. Open the store and place your first order.';
     return Object.assign({ method: 'sendMessage', chat_id: chatId, text }, openAppButton);
   }
   if (cmd === '/help') {
@@ -90,14 +90,14 @@ function buildBotReply(update, ctx) {
       method: 'sendMessage',
       chat_id: chatId,
       text:
-        botName + ' help:\n/start — store kholo\n/orders — apne orders dekho\n/help — ye message\n' +
-        'First purchase par 70% OFF auto-applied hai. Payment details checkout par dikhengi.',
+        botName + ' — Official Store\n/start — open the store\n/orders — view your orders\n/help — this message\n' +
+        '70% OFF is auto-applied on your first purchase. Payment details appear at checkout.',
     }, openAppButton);
   }
   return Object.assign({
     method: 'sendMessage',
     chat_id: chatId,
-    text: 'Samajh nahi aaya. /start dabakar store kholo, ya /help dekho.',
+    text: 'Sorry, I did not understand that. Send /start to open the store, or /help.',
   }, openAppButton);
 }
 
@@ -130,8 +130,8 @@ async function setupBot(cfg, fetchImpl) {
   results.webhook = await telegramApi(cfg.botToken, 'setWebhook', webhook, fetchImpl);
   results.commands = await telegramApi(cfg.botToken, 'setMyCommands', {
     commands: [
-      { command: 'start', description: 'Store kholo' },
-      { command: 'orders', description: 'Apne orders dekho' },
+      { command: 'start', description: 'Open the store' },
+      { command: 'orders', description: 'View your orders' },
       { command: 'help', description: 'Help' },
     ],
   }, fetchImpl);

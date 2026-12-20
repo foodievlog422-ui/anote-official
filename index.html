@@ -3,84 +3,462 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>ANOTE OFFICIAL — Digital top-up &amp; gift cards</title>
+<meta name="theme-color" content="#0f1115">
+<title>ANOTE OFFICIAL — Official Store · Top-up &amp; gift cards</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
   :root {
-    --sky: #0284c7; --sky-bright: #38bdf8; --sky-soft: #e0f2fe;
-    --sky-line: #bae6fd; --sky-chip: #7dd3fc; --ink: #082f49; --muted: #0369a1;
-    --white: #ffffff; --bg: #f0f9ff;
+    --bg: #0f1115; --surface: #191c23; --surface-2: #21252f; --surface-3: #262b36;
+    --line: #2b303c; --text: #f6f3ee; --muted: #a7adb9; --faint: #7c8494;
+    --cream: #f6f1e7; --ink: #14161c;
+    --teal: #0f766e; --teal-2: #14b8a6; --coral: #e4572e; --coral-2: #f59e0b;
+    --green: #65a30d; --amber: #d97706; --blue: #2563eb; --yellow: #facc15;
+    --radius: 20px;
+    --shadow: 0 14px 34px rgba(0,0,0,.38);
+    --shadow-sm: 0 6px 18px rgba(0,0,0,.30);
   }
-  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
-  .app { max-width: 430px; margin: 0 auto; min-height: 100dvh; background: var(--white); position: relative; padding-bottom: 84px; }
-  header { padding: 16px 16px 8px; display: flex; justify-content: space-between; align-items: center; }
-  .brand { font-size: 22px; font-weight: 900; color: var(--sky); letter-spacing: -.02em; }
-  .sub { font-size: 12px; color: var(--muted); margin-top: 1px; }
-  .pill { background: var(--sky-soft); color: var(--sky); border: 1px solid var(--sky-line); font-size: 11px; font-weight: 800; padding: 6px 10px; border-radius: 999px; white-space: nowrap; }
-  main { padding: 8px 16px 16px; animation: fade .25s ease; }
-  @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-  .banner { background: var(--sky); color: var(--white); border-radius: 18px; padding: 16px; text-align: center; margin: 8px 0 14px; }
-  .banner .kicker { font-size: 11px; font-weight: 800; letter-spacing: .12em; }
-  .banner .big { font-size: 34px; font-weight: 900; line-height: 1.1; }
-  .banner .small { font-size: 12px; }
-  .banner.off { background: var(--sky-soft); color: var(--sky); border: 1px solid var(--sky-line); }
-  .search { width: 100%; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--sky-line); background: var(--sky-soft); color: var(--ink); font-size: 14px; outline: none; }
-  .search:focus { border-color: var(--sky-bright); background: var(--white); }
-  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0; }
-  .chip { border: 1px solid var(--sky-chip); background: var(--white); color: var(--sky); font-size: 12px; font-weight: 800; padding: 7px 12px; border-radius: 999px; cursor: pointer; }
-  .chip.on { background: var(--sky); border-color: var(--sky); color: var(--white); }
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .card { background: var(--white); border: 1px solid var(--sky-line); border-radius: 16px; padding: 13px; }
-  .tile { width: 44px; height: 44px; border-radius: 12px; background: var(--sky-bright); color: var(--white); display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 15px; }
-  .tile.deep { background: var(--sky); } .tile.light { background: var(--sky-chip); }
-  .card h3 { font-size: 14px; margin-top: 9px; line-height: 1.25; }
-  .note { font-size: 12px; color: var(--muted); margin-top: 3px; line-height: 1.35; }
-  .price { font-size: 15px; font-weight: 900; color: var(--sky); margin-top: 8px; }
-  .price s { color: var(--muted); font-weight: 600; font-size: 12px; }
-  .soon { font-size: 12px; font-weight: 800; color: var(--muted); margin-top: 8px; }
-  .btn { display: block; width: 100%; border: 0; border-radius: 12px; padding: 12px; background: var(--sky); color: var(--white); font-size: 14px; font-weight: 900; cursor: pointer; margin-top: 10px; }
-  .btn:active { background: var(--muted); }
-  .btn:disabled { background: var(--sky-soft); color: var(--muted); cursor: default; }
-  .btn.ghost { background: var(--white); color: var(--sky); border: 1px solid var(--sky-chip); }
-  .btn.small { width: auto; display: inline-block; padding: 8px 12px; font-size: 12px; margin: 6px 6px 0 0; }
-  h2.page { font-size: 19px; font-weight: 900; color: var(--sky); margin: 6px 0 4px; }
-  .back { background: none; border: 0; color: var(--sky); font-weight: 800; font-size: 13px; cursor: pointer; padding: 4px 0; }
-  .plan { border: 1px solid var(--sky-line); border-radius: 16px; padding: 14px; margin-top: 10px; cursor: pointer; background: var(--white); }
-  .plan.on { border: 2px solid var(--sky-bright); background: var(--sky-soft); padding: 13px; }
-  .row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-  .plan .name { font-weight: 900; font-size: 15px; }
-  .plan .amt { font-size: 18px; font-weight: 900; color: var(--sky); text-align: right; }
-  .save { font-size: 12px; font-weight: 800; color: var(--sky); margin-top: 3px; }
-  .summary { background: var(--sky-soft); border: 1px solid var(--sky-line); border-radius: 16px; padding: 14px; margin-top: 14px; }
-  .summary .line { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0; }
-  .summary .total { display: flex; justify-content: space-between; font-size: 16px; font-weight: 900; border-top: 1px solid var(--sky-line); margin-top: 8px; padding-top: 10px; }
-  .summary .total span:last-child { color: var(--sky); }
-  label.f { display: block; font-size: 12px; font-weight: 800; color: var(--muted); margin: 14px 0 6px; }
-  input.f, textarea.f { width: 100%; padding: 12px; border-radius: 12px; border: 1px solid var(--sky-line); font-size: 14px; color: var(--ink); outline: none; background: var(--white); font-family: inherit; }
-  input.f:focus, textarea.f:focus { border-color: var(--sky-bright); }
-  .paybox { border: 1px dashed var(--sky-chip); background: var(--bg); border-radius: 14px; padding: 12px; margin-top: 14px; font-size: 13px; color: var(--muted); line-height: 1.45; }
-  .paybox b { color: var(--sky); }
-  .order { border: 1px solid var(--sky-line); border-radius: 16px; padding: 13px; margin-top: 10px; background: var(--white); }
-  .badge { font-size: 11px; font-weight: 900; padding: 4px 9px; border-radius: 999px; background: var(--sky-soft); color: var(--sky); border: 1px solid var(--sky-line); white-space: nowrap; }
-  .badge.solid { background: var(--sky); color: var(--white); border-color: var(--sky); }
-  .empty { text-align: center; color: var(--muted); font-size: 13px; padding: 34px 12px; line-height: 1.5; }
-  .stat { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 10px; }
-  .stat .box { background: var(--sky-soft); border: 1px solid var(--sky-line); border-radius: 14px; padding: 10px 8px; text-align: center; }
-  .stat .v { font-weight: 900; color: var(--sky); font-size: 14px; }
-  .stat .k { font-size: 10px; font-weight: 800; color: var(--muted); margin-top: 2px; }
-  nav { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 430px; background: var(--white); border-top: 1px solid var(--sky-line); display: flex; padding: 8px 4px calc(8px + env(safe-area-inset-bottom)); z-index: 5; }
-  nav button { flex: 1; background: none; border: 0; font-size: 11px; font-weight: 800; color: var(--muted); cursor: pointer; padding: 6px 0; border-radius: 10px; }
-  nav button.on { color: var(--sky); background: var(--sky-soft); }
-  .toast { position: fixed; left: 50%; bottom: 92px; transform: translateX(-50%) translateY(8px); background: var(--sky); color: var(--white); font-size: 13px; font-weight: 800; padding: 11px 16px; border-radius: 999px; opacity: 0; pointer-events: none; transition: .25s; z-index: 9; max-width: 92vw; text-align: center; }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background:
+      radial-gradient(560px 300px at 85% -60px, rgba(15,118,110,.28), transparent 65%),
+      radial-gradient(520px 300px at -10% 240px, rgba(228,87,46,.16), transparent 65%),
+      var(--bg);
+    color: var(--text);
+  }
+  .app { max-width: 430px; margin: 0 auto; min-height: 100dvh; position: relative; padding-bottom: 96px; }
+  svg.ic { width: 20px; height: 20px; flex: none; }
+  svg.ic path, svg.ic circle, svg.ic rect { vector-effect: non-scaling-stroke; }
+
+  /* ---------- header ---------- */
+  header {
+    position: sticky; top: 0; z-index: 6;
+    padding: 14px 16px 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    background: rgba(15,17,21,.86); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid rgba(255,255,255,.06);
+  }
+  .brandwrap { display: flex; align-items: center; gap: 11px; min-width: 0; }
+  .logo {
+    width: 42px; height: 42px; border-radius: 13px; flex: none;
+    background: linear-gradient(135deg, #0f766e 0%, #155e75 55%, #1e3a5f 100%);
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: var(--shadow-sm), inset 0 1px 0 rgba(255,255,255,.25);
+  }
+  .logo svg { width: 24px; height: 24px; }
+  .brand { font-size: 18px; font-weight: 900; letter-spacing: .01em; line-height: 1.1; white-space: nowrap; }
+  .brand em { font-style: normal; color: var(--teal-2); }
+  .sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .pill {
+    background: var(--surface-2); color: var(--cream); border: 1px solid var(--line);
+    font-size: 11px; font-weight: 800; padding: 7px 11px; border-radius: 999px; white-space: nowrap;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #4ade80; box-shadow: 0 0 0 3px rgba(74,222,128,.18); }
+
+  main { padding: 14px 16px 18px; }
+  .view-anim { animation: viewIn .34s cubic-bezier(.22,.9,.3,1) both; }
+  @keyframes viewIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  .rise { animation: rise .5s cubic-bezier(.22,.9,.3,1) both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(14px) scale(.985); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    .view-anim, .rise { animation: none; }
+    * { transition: none !important; }
+  }
+
+  /* ---------- hero offer ---------- */
+  .hero {
+    position: relative; overflow: hidden; border-radius: 24px; padding: 20px 18px 18px;
+    background: linear-gradient(128deg, #083f3a 0%, #0f766e 46%, #155e75 100%);
+    box-shadow: var(--shadow); isolation: isolate;
+  }
+  .hero::before, .hero::after {
+    content: ""; position: absolute; border-radius: 50%; z-index: -1;
+    border: 26px solid rgba(255,255,255,.07);
+  }
+  .hero::before { width: 190px; height: 190px; right: -70px; top: -90px; }
+  .hero::after { width: 130px; height: 130px; right: 34px; bottom: -86px; border-width: 18px; }
+  .hero .glow {
+    position: absolute; inset: 0; z-index: -1;
+    background: radial-gradient(300px 170px at 88% 0%, rgba(245,158,11,.34), transparent 62%);
+  }
+  .kicker {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 10.5px; font-weight: 900; letter-spacing: .14em; color: #99f6e4;
+    background: rgba(0,0,0,.22); border: 1px solid rgba(153,246,228,.35);
+    padding: 5px 10px; border-radius: 999px;
+  }
+  .hero .big { font-size: 46px; font-weight: 950; line-height: 1.02; letter-spacing: -.02em; margin-top: 12px; color: #fff; }
+  .hero .big span { color: #fbbf24; }
+  .hero .small { font-size: 13px; line-height: 1.5; color: rgba(255,255,255,.86); margin-top: 7px; max-width: 300px; }
+  .hero-row { display: flex; align-items: center; gap: 10px; margin-top: 15px; flex-wrap: wrap; }
+  .hero-cta {
+    border: 0; cursor: pointer; font: inherit; font-size: 13.5px; font-weight: 900;
+    background: var(--cream); color: var(--ink); padding: 11px 16px; border-radius: 999px;
+    display: inline-flex; align-items: center; gap: 7px; box-shadow: 0 8px 20px rgba(0,0,0,.28);
+    transition: transform .16s ease, box-shadow .16s ease;
+  }
+  .hero-cta:active { transform: scale(.96); }
+  .hero-price { font-size: 12.5px; font-weight: 800; color: #ccfbf1; }
+  .hero-price s { color: rgba(255,255,255,.55); font-weight: 600; }
+  .hero.off { background: linear-gradient(128deg, #23262f, #2c303c); }
+  .hero.off .big { font-size: 25px; }
+  .hero.off .kicker { color: var(--muted); border-color: var(--line); }
+
+  /* ---------- trust strip ---------- */
+  .trust { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .trust .t {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
+    padding: 11px 8px; text-align: center;
+  }
+  .trust .t svg { width: 19px; height: 19px; margin: 0 auto 5px; display: block; }
+  .trust .t b { display: block; font-size: 11.5px; }
+  .trust .t span { display: block; font-size: 10px; color: var(--muted); margin-top: 2px; line-height: 1.35; }
+
+  /* ---------- search + chips ---------- */
+  .searchwrap { position: relative; margin-top: 16px; }
+  .searchwrap svg { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; color: var(--faint); pointer-events: none; }
+  .search {
+    width: 100%; padding: 14px 14px 14px 42px; border-radius: 16px;
+    border: 1px solid var(--line); background: var(--surface); color: var(--text);
+    font-size: 14px; outline: none; font-family: inherit;
+    transition: border-color .18s ease, background .18s ease, box-shadow .18s ease;
+  }
+  .search::placeholder { color: var(--faint); }
+  .search:focus { border-color: var(--teal-2); background: var(--surface-2); box-shadow: 0 0 0 4px rgba(20,184,166,.14); }
+  .chips { display: flex; gap: 7px; overflow-x: auto; padding: 13px 2px 4px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip {
+    flex: none; display: inline-flex; align-items: center; gap: 7px;
+    border: 1px solid var(--line); background: var(--surface); color: var(--muted);
+    font: inherit; font-size: 12.5px; font-weight: 800; padding: 8px 13px; border-radius: 999px; cursor: pointer;
+    transition: transform .15s ease, background .18s ease, color .18s ease, border-color .18s ease;
+  }
+  .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dot, #94a3b8); }
+  .chip:active { transform: scale(.95); }
+  .chip.on { background: var(--cream); border-color: var(--cream); color: var(--ink); }
+
+  .section-head { display: flex; align-items: baseline; justify-content: space-between; margin: 18px 2px 11px; }
+  .section-head h2 { font-size: 17px; font-weight: 900; letter-spacing: -.01em; }
+  .section-head span { font-size: 11.5px; font-weight: 700; color: var(--faint); }
+
+  /* ---------- product cards ---------- */
+  .featured {
+    position: relative; overflow: hidden; border-radius: 22px; padding: 17px;
+    background: linear-gradient(125deg, #0b3b4f 0%, #0e7490 52%, #0f766e 100%);
+    box-shadow: var(--shadow); isolation: isolate;
+  }
+  .featured::after {
+    content: ""; position: absolute; width: 170px; height: 170px; border-radius: 50%;
+    right: -58px; top: -72px; border: 24px solid rgba(255,255,255,.08); z-index: -1;
+  }
+  .featured .row, .card .row, .order .row, .plan .row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+  .tagchip {
+    font-size: 10px; font-weight: 900; letter-spacing: .1em; padding: 4px 9px; border-radius: 999px;
+    background: rgba(0,0,0,.26); color: #a5f3fc; border: 1px solid rgba(165,243,252,.32);
+  }
+  .featured h3 { font-size: 20px; font-weight: 950; margin-top: 10px; color: #fff; }
+  .featured .note { color: rgba(255,255,255,.8); }
+  .featured .price { color: #fff; font-size: 19px; }
+  .featured .price s { color: rgba(255,255,255,.55); }
+  .featured .btn { background: var(--cream); color: var(--ink); }
+  .featured .btn:active { background: #e7ddc9; }
+
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; margin-top: 11px; }
+  .card {
+    background: linear-gradient(180deg, var(--surface-2), var(--surface));
+    border: 1px solid var(--line); border-radius: 20px; padding: 15px 14px;
+    box-shadow: var(--shadow-sm); position: relative; overflow: hidden;
+    transition: transform .16s ease, border-color .16s ease;
+  }
+  .card::before {
+    content: ""; position: absolute; inset: 0 0 auto 0; height: 3px;
+    background: var(--accent, var(--teal-2)); opacity: .9;
+  }
+  .tile {
+    width: 50px; height: 50px; border-radius: 15px; color: #fff;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 9px 20px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.28);
+  }
+  .tile svg { width: 26px; height: 26px; }
+  .tile.tg { background: linear-gradient(135deg, #0e7490, #14b8a6); }
+  .tile.ff { background: linear-gradient(135deg, #b91c1c, #e4572e 58%, #f59e0b); }
+  .tile.bgmi { background: linear-gradient(135deg, #92400e, #d97706 55%, #65a30d); }
+  .tile.amazon { background: linear-gradient(135deg, #232f3e, #9a3412 60%, #ea580c); }
+  .tile.flipkart { background: linear-gradient(135deg, #1d4ed8, #2563eb 55%, #0284c7); }
+  .tile.flipkart svg { color: var(--yellow); }
+  .card h3 { font-size: 14.5px; font-weight: 900; margin-top: 11px; line-height: 1.3; }
+  .note { font-size: 12px; color: var(--muted); margin-top: 3px; line-height: 1.45; }
+  .price { font-size: 15.5px; font-weight: 950; margin-top: 10px; }
+  .price s { color: var(--faint); font-weight: 600; font-size: 12px; }
+  .soon {
+    display: inline-flex; align-items: center; gap: 6px; margin-top: 11px;
+    font-size: 11px; font-weight: 900; letter-spacing: .04em; color: #fbbf24;
+    background: rgba(217,119,6,.14); border: 1px solid rgba(217,119,6,.34);
+    padding: 5px 9px; border-radius: 999px;
+  }
+  .soon::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #fbbf24; }
+
+  .btn {
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    width: 100%; border: 0; border-radius: 14px; padding: 13px;
+    background: linear-gradient(135deg, #0f766e, #0e7490); color: #fff;
+    font: inherit; font-size: 14px; font-weight: 900; cursor: pointer; margin-top: 12px;
+    box-shadow: 0 10px 22px rgba(15,118,110,.32);
+    transition: transform .15s ease, filter .15s ease, box-shadow .15s ease;
+  }
+  .btn:hover { filter: brightness(1.07); }
+  .btn:active { transform: scale(.97); }
+  .btn:disabled {
+    background: var(--surface-3); color: var(--faint); cursor: default;
+    box-shadow: none; border: 1px solid var(--line);
+  }
+  .btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); box-shadow: none; }
+  .btn.small { width: auto; display: inline-flex; padding: 9px 13px; font-size: 12px; margin: 8px 7px 0 0; border-radius: 11px; }
+
+  /* ---------- how it works ---------- */
+  .steps { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 16px; margin-top: 16px; }
+  .steps h3 { font-size: 14.5px; font-weight: 900; margin-bottom: 12px; }
+  .step { display: flex; gap: 12px; padding: 8px 0; }
+  .step + .step { border-top: 1px dashed var(--line); }
+  .step .n {
+    width: 27px; height: 27px; border-radius: 50%; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 950; color: #fff;
+  }
+  .step:nth-child(2) .n { background: linear-gradient(135deg, #0f766e, #14b8a6); }
+  .step:nth-child(3) .n { background: linear-gradient(135deg, #e4572e, #f59e0b); }
+  .step:nth-child(4) .n { background: linear-gradient(135deg, #2563eb, #0284c7); }
+  .step b { font-size: 13px; display: block; }
+  .step span { font-size: 12px; color: var(--muted); line-height: 1.45; display: block; margin-top: 1px; }
+
+  /* ---------- inner pages ---------- */
+  h2.page { font-size: 21px; font-weight: 950; letter-spacing: -.01em; margin: 4px 0 4px; }
+  .back {
+    background: var(--surface); border: 1px solid var(--line); color: var(--text);
+    font: inherit; font-weight: 800; font-size: 12.5px; cursor: pointer;
+    padding: 8px 13px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px;
+    transition: transform .15s ease;
+  }
+  .back:active { transform: scale(.95); }
+  .back svg { width: 15px; height: 15px; }
+  .premium-hero {
+    position: relative; overflow: hidden; border-radius: 22px; padding: 18px; margin-top: 14px;
+    background: linear-gradient(125deg, #0b3b4f, #0e7490 52%, #0f766e);
+    box-shadow: var(--shadow); isolation: isolate;
+  }
+  .premium-hero::after {
+    content: ""; position: absolute; width: 160px; height: 160px; border-radius: 50%;
+    right: -54px; bottom: -84px; border: 22px solid rgba(255,255,255,.08); z-index: -1;
+  }
+  .premium-hero h2 { font-size: 22px; font-weight: 950; color: #fff; margin-top: 10px; }
+  .premium-hero .note { color: rgba(255,255,255,.82); }
+
+  .plan {
+    border: 1.5px solid var(--line); border-radius: 19px; padding: 15px; margin-top: 11px;
+    cursor: pointer; background: linear-gradient(180deg, var(--surface-2), var(--surface));
+    transition: transform .16s ease, border-color .18s ease, background .18s ease, box-shadow .18s ease;
+    position: relative;
+  }
+  .plan:active { transform: scale(.985); }
+  .plan.on {
+    border-color: var(--teal-2);
+    background: linear-gradient(180deg, rgba(20,184,166,.14), rgba(14,116,144,.10)), var(--surface);
+    box-shadow: 0 12px 28px rgba(15,118,110,.22);
+  }
+  .plan .radio {
+    width: 21px; height: 21px; border-radius: 50%; border: 2px solid var(--line); flex: none;
+    display: flex; align-items: center; justify-content: center; margin-top: 1px;
+    transition: border-color .18s ease, background .18s ease;
+  }
+  .plan.on .radio { border-color: var(--teal-2); background: var(--teal-2); }
+  .plan .radio svg { width: 12px; height: 12px; color: #06281f; opacity: 0; transform: scale(.5); transition: .18s ease; }
+  .plan.on .radio svg { opacity: 1; transform: none; }
+  .plan .name { font-weight: 950; font-size: 15.5px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .best {
+    font-size: 9.5px; font-weight: 950; letter-spacing: .09em; color: #451a03;
+    background: linear-gradient(135deg, #f59e0b, #facc15); padding: 3px 8px; border-radius: 999px;
+  }
+  .plan .amt { font-size: 19px; font-weight: 950; text-align: right; white-space: nowrap; }
+  .save { font-size: 12px; font-weight: 900; color: #4ade80; margin-top: 4px; }
+
+  .summary {
+    background: linear-gradient(180deg, var(--surface-2), var(--surface));
+    border: 1px solid var(--line); border-radius: 19px; padding: 15px 16px; margin-top: 15px;
+  }
+  .summary .line { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 4px 0; color: var(--muted); }
+  .summary .line b { color: var(--text); }
+  .summary .line .off-amt { color: #4ade80; font-weight: 900; }
+  .summary .total {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-size: 15px; font-weight: 900; border-top: 1px dashed var(--line);
+    margin-top: 9px; padding-top: 12px;
+  }
+  .summary .total span:last-child { font-size: 21px; font-weight: 950; color: #5eead4; }
+
+  label.f { display: block; font-size: 12px; font-weight: 900; color: var(--muted); margin: 16px 0 7px; letter-spacing: .02em; }
+  input.f, textarea.f {
+    width: 100%; padding: 13px 14px; border-radius: 14px; border: 1px solid var(--line);
+    font-size: 14px; color: var(--text); outline: none; background: var(--surface); font-family: inherit;
+    transition: border-color .18s ease, box-shadow .18s ease;
+  }
+  input.f::placeholder { color: var(--faint); }
+  input.f:focus, textarea.f:focus { border-color: var(--teal-2); box-shadow: 0 0 0 4px rgba(20,184,166,.14); }
+  .paybox {
+    border: 1px solid rgba(217,119,6,.38); background: linear-gradient(180deg, rgba(217,119,6,.13), rgba(217,119,6,.06));
+    border-radius: 16px; padding: 13px 14px; margin-top: 15px;
+    font-size: 13px; color: #fde68a; line-height: 1.55;
+    display: flex; gap: 10px;
+  }
+  .paybox svg { width: 19px; height: 19px; flex: none; margin-top: 1px; color: #fbbf24; }
+  .paybox b { color: #fff7ed; }
+
+  /* ---------- orders / wallet / profile / admin ---------- */
+  .order {
+    border: 1px solid var(--line); border-radius: 19px; padding: 15px; margin-top: 11px;
+    background: linear-gradient(180deg, var(--surface-2), var(--surface));
+    box-shadow: var(--shadow-sm);
+  }
+  .badge {
+    font-size: 10.5px; font-weight: 950; letter-spacing: .03em; padding: 5px 10px; border-radius: 999px;
+    background: rgba(217,119,6,.15); color: #fbbf24; border: 1px solid rgba(217,119,6,.36); white-space: nowrap;
+  }
+  .badge.solid { background: linear-gradient(135deg, #15803d, #65a30d); color: #fff; border-color: transparent; }
+  .badge.info { background: rgba(37,99,235,.16); color: #93c5fd; border-color: rgba(37,99,235,.4); }
+  .badge.muted-b { background: var(--surface-3); color: var(--muted); border-color: var(--line); }
+  .empty { text-align: center; color: var(--muted); font-size: 13.5px; padding: 38px 16px; line-height: 1.6; }
+  .empty svg { width: 44px; height: 44px; margin: 0 auto 12px; display: block; color: var(--faint); }
+  .empty b { color: var(--text); font-size: 15px; display: block; margin-bottom: 4px; }
+  .stat { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .stat .box { border-radius: 16px; padding: 12px 8px; text-align: center; border: 1px solid var(--line); background: var(--surface); }
+  .stat .box:nth-child(1) { background: linear-gradient(160deg, rgba(37,99,235,.22), var(--surface)); }
+  .stat .box:nth-child(2) { background: linear-gradient(160deg, rgba(228,87,46,.22), var(--surface)); }
+  .stat .box:nth-child(3) { background: linear-gradient(160deg, rgba(101,163,13,.24), var(--surface)); }
+  .stat .v { font-weight: 950; font-size: 14px; }
+  .stat .k { font-size: 9.5px; font-weight: 900; letter-spacing: .08em; color: var(--muted); margin-top: 3px; }
+  .wallet-card {
+    position: relative; overflow: hidden; border-radius: 22px; padding: 19px; margin-top: 13px;
+    background: linear-gradient(125deg, #1e293b 0%, #334155 55%, #0f766e 130%);
+    box-shadow: var(--shadow); isolation: isolate;
+  }
+  .wallet-card::after {
+    content: ""; position: absolute; width: 170px; height: 170px; border-radius: 50%;
+    right: -60px; top: -80px; border: 24px solid rgba(255,255,255,.07); z-index: -1;
+  }
+  .wallet-card .bal-k { font-size: 11px; font-weight: 900; letter-spacing: .13em; color: rgba(255,255,255,.65); }
+  .wallet-card .bal { font-size: 34px; font-weight: 950; color: #fff; margin-top: 6px; }
+  .profile-card { margin-top: 13px; }
+  .profile-card::before { background: linear-gradient(90deg, var(--teal-2), var(--coral-2), var(--blue)); }
+  .offer-line {
+    display: flex; align-items: center; gap: 9px; margin-top: 13px; padding: 11px 12px;
+    border-radius: 13px; background: rgba(20,184,166,.1); border: 1px solid rgba(20,184,166,.3);
+    font-size: 12.5px; font-weight: 800;
+  }
+  .offer-line svg { width: 18px; height: 18px; color: #5eead4; flex: none; }
+
+  /* ---------- bottom nav ---------- */
+  nav {
+    position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
+    width: 100%; max-width: 430px; z-index: 7;
+    background: rgba(20,22,28,.92); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    border-top: 1px solid rgba(255,255,255,.07);
+    display: flex; padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+  }
+  nav button {
+    flex: 1; background: none; border: 0; font: inherit; font-size: 10.5px; font-weight: 800;
+    color: var(--faint); cursor: pointer; padding: 7px 0 6px; border-radius: 14px;
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    transition: color .18s ease, background .18s ease, transform .15s ease;
+  }
+  nav button svg { width: 21px; height: 21px; transition: transform .2s cubic-bezier(.22,.9,.3,1); }
+  nav button:active { transform: scale(.94); }
+  nav button.on { color: #5eead4; background: rgba(20,184,166,.13); }
+  nav button.on svg { transform: translateY(-1px) scale(1.08); }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 98px; transform: translateX(-50%) translateY(10px) scale(.97);
+    background: var(--cream); color: var(--ink); font-size: 13px; font-weight: 900;
+    padding: 12px 18px; border-radius: 999px; opacity: 0; pointer-events: none;
+    transition: .28s cubic-bezier(.22,.9,.3,1); z-index: 9; max-width: 92vw; text-align: center;
+    box-shadow: 0 16px 36px rgba(0,0,0,.45);
+  }
   .toast.show { opacity: 1; transform: translateX(-50%); }
+
+  /* ---------- opening splash ---------- */
+  .splash {
+    position: fixed; inset: 0; z-index: 50; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    background:
+      radial-gradient(520px 320px at 80% -40px, rgba(15,118,110,.4), transparent 65%),
+      radial-gradient(460px 300px at 8% 108%, rgba(228,87,46,.26), transparent 65%),
+      #0b0d11;
+    transition: opacity .45s ease, visibility .45s ease;
+    animation: splashAuto .5s 2.15s ease forwards;
+  }
+  @keyframes splashAuto { to { opacity: 0; visibility: hidden; pointer-events: none; } }
+  .splash.hide { opacity: 0; visibility: hidden; pointer-events: none; }
+  .splash img {
+    width: min(58vw, 228px); height: auto; border-radius: 34px;
+    box-shadow: 0 30px 70px rgba(0,0,0,.6);
+    animation: splashArt 1.15s cubic-bezier(.22,.9,.3,1) both;
+  }
+  @keyframes splashArt {
+    0% { opacity: 0; transform: translateY(26px) scale(.9) rotate(-2deg); }
+    55% { opacity: 1; transform: translateY(-4px) scale(1.02) rotate(.5deg); }
+    100% { opacity: 1; transform: none; }
+  }
+  .splash .word {
+    font-size: 27px; font-weight: 950; letter-spacing: .02em; margin-top: 18px; color: #fff;
+    animation: splashText .7s .25s cubic-bezier(.22,.9,.3,1) both;
+  }
+  .splash .word em { font-style: normal; color: #2dd4bf; }
+  .splash .tag {
+    font-size: 12px; font-weight: 900; letter-spacing: .34em; color: #fbbf24; text-indent: .34em;
+    animation: splashText .7s .42s cubic-bezier(.22,.9,.3,1) both;
+  }
+  @keyframes splashText { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+  .splash .bar {
+    width: 132px; height: 4px; border-radius: 99px; margin-top: 22px; overflow: hidden;
+    background: rgba(255,255,255,.14);
+    animation: splashText .5s .55s both;
+  }
+  .splash .bar i {
+    display: block; height: 100%; width: 0; border-radius: 99px;
+    background: linear-gradient(90deg, #14b8a6, #f59e0b, #e4572e);
+    animation: splashBar 1.25s .15s cubic-bezier(.3,.7,.3,1) both;
+  }
+  @keyframes splashBar { from { width: 0; } to { width: 100%; } }
+  .splash .skip { font-size: 11px; color: rgba(255,255,255,.45); margin-top: 12px; font-weight: 700;
+    animation: splashText .5s .8s both; }
+  @media (prefers-reduced-motion: reduce) {
+    .splash img, .splash .word, .splash .tag, .splash .bar, .splash .bar i, .splash .skip { animation-duration: .01s; animation-delay: 0s; }
+  }
+  /* hero artwork */
+  .hero-art {
+    position: absolute; right: -12px; bottom: -8px; width: 128px; height: auto;
+    border-radius: 26px; transform: rotate(4deg);
+    box-shadow: 0 18px 38px rgba(0,0,0,.42); z-index: 0;
+  }
+  .hero > *:not(.glow):not(.hero-art) { position: relative; z-index: 1; }
+  .hero .small, .hero .big { max-width: 68%; }
+  .hero .small { max-width: 64%; }
 </style>
 </head>
 <body>
+<div class="splash" id="splash" role="button" aria-label="Skip intro">
+  <img src="artwork.webp" alt="ANOTE Official Store artwork">
+  <div class="word">ANOTE <em>OFFICIAL</em></div>
+  <div class="tag">OFFICIAL STORE</div>
+  <div class="bar"><i></i></div>
+  <div class="skip">Tap to skip</div>
+</div>
 <div class="app">
   <header>
-    <div>
-      <div class="brand">ANOTE OFFICIAL</div>
-      <div class="sub">Digital top-up &amp; gift cards</div>
+    <div class="brandwrap">
+      <img class="logo" src="artwork.webp" alt="ANOTE Official Store logo" style="object-fit:cover">
+      <div>
+        <div class="brand">ANOTE <em>OFFICIAL</em></div>
+        <div class="sub">Official Store · Top-up &amp; gift cards</div>
+      </div>
     </div>
     <div class="pill" id="mode-pill">Mini App</div>
   </header>
@@ -95,9 +473,54 @@
 (function () {
   'use strict';
   var L = window.AnoteLogic;
+  (function splashIntro() {
+    var el = document.getElementById('splash');
+    if (!el) return;
+    if (/[?&]nosplash/.test(location.search)) { el.remove(); return; }
+    var done = false;
+    function hide() { if (!done) { done = true; el.classList.add('hide'); setTimeout(function () { el.remove(); }, 550); } }
+    el.addEventListener('click', hide);
+    setTimeout(hide, 1550);
+  })();
   if (window.Telegram && window.Telegram.WebApp) {
     try { window.Telegram.WebApp.ready(); window.Telegram.WebApp.expand(); } catch (e) {}
   }
+
+  /* ---------- inline SVG icons (stroke style, no emoji) ---------- */
+  function ic(paths, size) {
+    return '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths + '</svg>';
+  }
+  var ICON = {
+    star: ic('<path d="M12 3.6l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/>'),
+    diamond: ic('<path d="M7 4h10l3.5 5L12 20 3.5 9z"/><path d="M3.5 9h17M12 20L8.5 9 12 4l3.5 5L12 20"/>'),
+    target: ic('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/>'),
+    gift: ic('<path d="M4 11h16v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M3 7.5h18V11H3zM12 7.5V21"/><path d="M12 7.5C10 7.5 8.2 6.4 8.2 4.9 8.2 3.5 9.8 2.8 11 3.6c.8.5 1 1.9 1 3.9zm0 0c2 0 3.8-1.1 3.8-2.6 0-1.4-1.6-2.1-2.8-1.3-.8.5-1 1.9-1 3.9z"/>'),
+    bag: ic('<path d="M5 8h14l-1.2 12a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8z"/><path d="M8.5 10.5V6.8a3.5 3.5 0 0 1 7 0v3.7"/>'),
+    home: ic('<path d="M4 11l8-7 8 7"/><path d="M6 9.5V20a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V9.5"/><path d="M9.5 21v-6h5v6"/>'),
+    receipt: ic('<path d="M6 3h12v18l-2-1.4L14 21l-2-1.4L10 21l-2-1.4L6 21z"/><path d="M9 8h6M9 12h6"/>'),
+    wallet: ic('<path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h12.5v3"/><path d="M3.5 7.5V18a2.5 2.5 0 0 0 2.5 2.5h14.5v-11H6a2.5 2.5 0 0 1-2.5-2z"/><circle cx="16.8" cy="14.8" r="1.15" fill="currentColor" stroke="none"/>'),
+    user: ic('<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.4-3.4 4.2-5 7.5-5s6.1 1.6 7.5 5"/>'),
+    shield: ic('<path d="M12 3l7 2.6v5.6c0 4.6-3 8-7 9.8-4-1.8-7-5.2-7-9.8V5.6z"/><path d="M9 11.6l2.2 2.2L15.4 9.6"/>'),
+    search: ic('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>'),
+    bolt: ic('<path d="M13 2.5L4.5 13.5H11L9.8 21.5 18.5 10H12z"/>'),
+    check: ic('<path d="M4.5 12.5l5 5L19.5 7"/>'),
+    clock: ic('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
+    headset: ic('<path d="M4.5 13.5v-2a7.5 7.5 0 0 1 15 0v2"/><path d="M4.5 13.5H7a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H6a1.5 1.5 0 0 1-1.5-1.5zM19.5 13.5H17a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1h1a1.5 1.5 0 0 0 1.5-1.5z"/><path d="M19.5 18.5c0 1.7-1.6 2.5-4 2.5h-2"/>'),
+    back: ic('<path d="M15 5l-7 7 7 7"/>'),
+    arrow: ic('<path d="M4.5 12h15M14 6l6 6-6 6"/>'),
+    copy: ic('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>'),
+    alert: ic('<path d="M12 4L2.8 20h18.4z"/><path d="M12 10v4.2"/><circle cx="12" cy="17.2" r=".6" fill="currentColor"/>'),
+    spark: ic('<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/>')
+  };
+  /* Per-product colour identity */
+  var META = {
+    'tg-premium': { tile: 'tg', icon: 'star', accent: '#14b8a6', chip: 'TELEGRAM' },
+    'ff-diamonds': { tile: 'ff', icon: 'diamond', accent: '#e4572e', chip: 'FREE FIRE' },
+    'bgmi-uc': { tile: 'bgmi', icon: 'target', accent: '#d97706', chip: 'BGMI' },
+    'amazon-pay': { tile: 'amazon', icon: 'gift', accent: '#ea580c', chip: 'GIFT CARD' },
+    'flipkart': { tile: 'flipkart', icon: 'bag', accent: '#2563eb', chip: 'GIFT CARD' }
+  };
 
   var KEY = 'anote_official_v1';
   var state;
@@ -110,8 +533,6 @@
   var category = 'all', query = '', planId = 'premium-annual';
   var form = { customerTelegram: '', deliveryTarget: '' };
   var noteDraft = {};
-  // Server mode (Phase 2): when served by server.js, orders/prices come
-  // from the API with Telegram initData auth; file:// keeps local demo.
   var serverMode = false, serverUser = null, isAdmin = true;
   var serverPrices = null, serverPayment = null, adminBudget = null;
   var firstPurchaseInfo = null, ownOrdersList = [], adminOrdersList = [];
@@ -152,15 +573,28 @@
     if (serverMode && serverPrices && serverPrices[planId]) return serverPrices[planId];
     return L.draftOrder(state, planId);
   }
+  function offerState() {
+    var monthly = L.findPlan('premium-monthly').plan;
+    return serverMode && firstPurchaseInfo
+      ? { ok: firstPurchaseInfo.eligible, reason: firstPurchaseInfo.reason }
+      : L.canApplyFirstPurchase(state, monthly);
+  }
 
   var CATS = [
-    ['all', 'All'], ['telegram', 'Telegram'], ['freefire', 'Free Fire'],
-    ['bgmi', 'BGMI'], ['giftcards', 'Gift Cards']
+    ['all', 'All', '#f6f1e7'], ['telegram', 'Telegram', '#14b8a6'],
+    ['freefire', 'Free Fire', '#e4572e'], ['bgmi', 'BGMI', '#d97706'],
+    ['giftcards', 'Gift Cards', '#f59e0b']
   ];
   var STATUS_LABEL = {
     pending_payment: 'Pending payment', paid: 'Paid', sent_to_team: 'Processing',
     delivered: 'Delivered', refunded: 'Refunded', failed: 'Payment failed', cancelled: 'Cancelled'
   };
+  function badgeCls(status) {
+    if (status === 'delivered' || status === 'paid') return 'badge solid';
+    if (status === 'sent_to_team') return 'badge info';
+    if (status === 'pending_payment') return 'badge';
+    return 'badge muted-b';
+  }
 
   function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
   function esc(s) {
@@ -176,39 +610,68 @@
     toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2600);
   }
   function go(v) { view = v; location.hash = v; render(); window.scrollTo(0, 0); }
+  function delay(i) { return ' style="animation-delay:' + (i * 65) + 'ms"'; }
 
   function offerBanner() {
-    var monthly = L.findPlan('premium-monthly').plan;
-    var offer = serverMode && firstPurchaseInfo
-      ? { ok: firstPurchaseInfo.eligible, reason: firstPurchaseInfo.reason }
-      : L.canApplyFirstPurchase(state, monthly);
+    var offer = offerState();
+    var draft = draftFor('premium-monthly');
     if (offer.ok) {
-      return '<div class="banner"><div class="kicker">FIRST PURCHASE OFFER</div>' +
-        '<div class="big">70% OFF</div>' +
-        '<div class="small">Har naye user ke pehle order par — discount pehle se applied hai, koi code nahi chahiye</div></div>';
+      return '<section class="hero rise"><div class="glow"></div>' +
+        '<img class="hero-art" src="artwork.webp" alt="ANOTE Official Store">' +
+        '<span class="kicker">ANOTE OFFICIAL STORE</span>' +
+        '<div class="big">70% <span>OFF</span></div>' +
+        '<p class="small">Discount is pre-applied on the first order of every new user — no code needed.</p>' +
+        '<div class="hero-row"><button class="hero-cta" data-act="open-premium">View Premium ' + ICON.arrow + '</button>' +
+        '<span class="hero-price">' + L.formatINR(draft.payablePaise) + '/month onwards' +
+        (draft.firstPurchaseApplied ? ' <s>' + L.formatINR(draft.basePaise) + '</s>' : '') + '</span></div></section>';
     }
-    if (offer.reason === 'already_used') {
-      return '<div class="banner off"><div class="kicker">FIRST PURCHASE OFFER USE HO GAYA</div>' +
-        '<div class="small" style="margin-top:4px">Ab normal price lagega</div></div>';
-    }
-    return '<div class="banner off"><div class="kicker">FIRST PURCHASE OFFER KHATM</div>' +
-      '<div class="small" style="margin-top:4px">Ab normal price lagega</div></div>';
+    var title = offer.reason === 'already_used' ? 'First purchase offer already used' : 'First purchase offer has ended';
+    return '<section class="hero off rise"><span class="kicker">OFFER</span>' +
+      '<div class="big">' + title + '</div>' +
+      '<p class="small">Normal prices apply now. Browse all products below.</p></section>';
+  }
+
+  function trustStrip() {
+    return '<div class="trust rise"' + delay(1) + '>' +
+      '<div class="t">' + ICON.bolt.replace('currentColor', '#f59e0b') + '<b>Fast delivery</b><span>Processing starts right after you order</span></div>' +
+      '<div class="t">' + ICON.shield.replace('currentColor', '#4ade80') + '<b>Safe order</b><span>Track your status at every step</span></div>' +
+      '<div class="t">' + ICON.headset.replace('currentColor', '#93c5fd') + '<b>Support</b><span>Message the bot anytime</span></div></div>';
+  }
+
+  function featuredCard(p) {
+    var meta = META[p.id] || META['tg-premium'];
+    var draft = draftFor('premium-monthly');
+    return '<article class="featured rise"' + delay(2) + '>' +
+      '<div class="row"><div class="tile ' + meta.tile + '" style="background:rgba(255,255,255,.16);box-shadow:none">' + ICON[meta.icon] + '</div>' +
+      '<span class="tagchip">' + meta.chip + '</span></div>' +
+      '<h3>' + esc(p.name) + '</h3><div class="note">' + esc(p.note) + ' · Monthly and Annual plans</div>' +
+      '<div class="price">' + L.formatINR(draft.payablePaise) + '/month onwards' +
+      (draft.firstPurchaseApplied ? ' <s>' + L.formatINR(draft.basePaise) + '</s>' : '') + '</div>' +
+      '<button class="btn" data-act="open-premium">Buy now ' + ICON.arrow + '</button></article>';
   }
 
   function productCard(p, i) {
-    var tileCls = i % 3 === 1 ? 'tile deep' : (i % 3 === 2 ? 'tile light' : 'tile');
+    var meta = META[p.id] || { tile: 'tg', icon: 'gift', accent: '#14b8a6' };
     var body;
     if (p.buyable) {
       var draft = draftFor('premium-monthly');
-      body = '<div class="price">' + L.formatINR(draft.payablePaise) + '/month se shuru' +
+      body = '<div class="price">' + L.formatINR(draft.payablePaise) + '/month onwards' +
         (draft.firstPurchaseApplied ? ' <s>' + L.formatINR(draft.basePaise) + '</s>' : '') + '</div>' +
         '<button class="btn" data-act="open-premium">Buy</button>';
     } else {
-      body = '<div class="soon">Price jald aa rahi hai</div>' +
-        '<button class="btn" disabled>Jald aa raha hai</button>';
+      body = '<div><span class="soon">Price coming soon</span></div>' +
+        '<button class="btn" disabled>Coming soon</button>';
     }
-    return '<div class="card"><div class="' + tileCls + '">' + esc(p.tag) + '</div>' +
-      '<h3>' + esc(p.name) + '</h3><div class="note">' + esc(p.note) + '</div>' + body + '</div>';
+    return '<article class="card rise" style="--accent:' + meta.accent + ';animation-delay:' + ((i + 2) * 65) + 'ms">' +
+      '<div class="tile ' + meta.tile + '">' + ICON[meta.icon] + '</div>' +
+      '<h3>' + esc(p.name) + '</h3><div class="note">' + esc(p.note) + '</div>' + body + '</article>';
+  }
+
+  function howItWorks() {
+    return '<section class="steps rise"' + delay(6) + '><h3>How ordering works</h3>' +
+      '<div class="step"><div class="n">1</div><div><b>Choose a product</b><span>Pick a plan — your discount is already applied.</span></div></div>' +
+      '<div class="step"><div class="n">2</div><div><b>Enter your details</b><span>Add the username / UID for delivery.</span></div></div>' +
+      '<div class="step"><div class="n">3</div><div><b>Get your delivery</b><span>Track live status in the Orders tab.</span></div></div></section>';
   }
 
   function homeView() {
@@ -217,168 +680,190 @@
       if (query && p.name.toLowerCase().indexOf(query.toLowerCase()) === -1) return false;
       return true;
     });
-    return offerBanner() +
-      '<input class="search" id="search" placeholder="Search karo — Premium, Diamond, UC, Gift Card" value="' + esc(query) + '">' +
+    var featured = items.filter(function (p) { return p.buyable; });
+    var rest = items.filter(function (p) { return !p.buyable; });
+    var list = '';
+    if (!items.length) {
+      list = '<div class="empty">' + ICON.search + '<b>Nothing found</b>Try a different name.</div>';
+    } else {
+      list = featured.map(featuredCard).join('') +
+        (rest.length ? '<div class="grid">' + rest.map(productCard).join('') + '</div>' : '');
+    }
+    return offerBanner() + trustStrip() +
+      '<div class="searchwrap rise"' + delay(2) + '>' + ICON.search +
+      '<input class="search" id="search" placeholder="Search — Premium, Diamonds, UC, Gift Cards" value="' + esc(query) + '"></div>' +
       '<div class="chips">' + CATS.map(function (c) {
-        return '<button class="chip' + (category === c[0] ? ' on' : '') + '" data-cat="' + c[0] + '">' + c[1] + '</button>';
+        return '<button class="chip' + (category === c[0] ? ' on' : '') + '" data-cat="' + c[0] + '">' +
+          '<span class="dot" style="--dot:' + c[2] + ';background:' + c[2] + '"></span>' + c[1] + '</button>';
       }).join('') + '</div>' +
-      (items.length
-        ? '<div class="grid">' + items.map(productCard).join('') + '</div>'
-        : '<div class="empty">Kuch nahi mila. Dusra naam try karo.</div>');
+      '<div class="section-head"><h2>Store</h2><span>' + items.length + ' products</span></div>' +
+      list + howItWorks();
   }
 
-  function planCard(plan) {
+  function planCard(plan, i) {
     var draft = draftFor(plan.id);
     var perMonth = plan.period === 'year'
       ? '<div class="note">' + L.formatINR(Math.round(draft.payablePaise / 12)) + '/month</div>' : '';
-    return '<div class="plan' + (planId === plan.id ? ' on' : '') + '" data-plan="' + plan.id + '">' +
-      '<div class="row"><div><div class="name">' + esc(plan.label) + '</div>' +
-      '<div class="note"><s>' + L.formatINR(draft.basePaise) + '/' + plan.period + '</s></div>' +
+    return '<div class="plan rise' + (planId === plan.id ? ' on' : '') + '" data-plan="' + plan.id + '"' + delay(i + 1) + '>' +
+      '<div class="row"><div style="display:flex;gap:11px;min-width:0">' +
+      '<div class="radio">' + ICON.check + '</div><div>' +
+      '<div class="name">' + esc(plan.label) +
+      (plan.period === 'year' ? '<span class="best">BEST VALUE</span>' : '') + '</div>' +
+      '<div class="note"><s>' + L.formatINR(draft.basePaise) + '/' + plan.period + '</s> normal price</div>' +
       (draft.discountPaise > 0
-        ? '<div class="save">Tum bachaoge ' + L.formatINR(draft.discountPaise) +
+        ? '<div class="save">You save ' + L.formatINR(draft.discountPaise) +
           (draft.firstPurchaseApplied ? ' (first purchase 70% OFF)' : '') + '</div>'
         : '<div class="note">Normal price</div>') +
-      '</div><div><div class="amt">' + L.formatINR(draft.payablePaise) + '/' + plan.period + '</div>' + perMonth +
+      '</div></div><div><div class="amt">' + L.formatINR(draft.payablePaise) + '<span style="font-size:12px;color:var(--muted);font-weight:800">/' + plan.period + '</span></div>' + perMonth +
       '</div></div></div>';
   }
 
   function paymentBox() {
     var setup = serverMode && serverPayment ? serverPayment : L.paymentSetup();
     if (setup.ready) {
-      return '<div class="paybox"><b>Payment details</b><br>' +
+      return '<div class="paybox">' + ICON.shield + '<div><b>Payment details</b><br>' +
         (setup.upiId ? 'UPI ID: <b>' + esc(setup.upiId) + '</b><br>' : '') +
         (setup.exnPayLink ? 'Pay link: <b>' + esc(setup.exnPayLink) + '</b><br>' : '') +
-        esc(setup.instructions || 'Payment ke baad order Paid mark ho jayega.') + '</div>';
+        esc(setup.instructions || 'Your order will be marked Paid after payment.') + '</div></div>';
     }
-    return '<div class="paybox"><b>Payment setup pending hai</b><br>' +
-      'Abhi payment mat bhejo. Order ban jayega aur Pending payment me rahega — ' +
-      'payment details milte hi yahi dikhengi.</div>';
+    return '<div class="paybox">' + ICON.alert + '<div><b>Payment setup is pending</b><br>' +
+      'Please do not send payment yet. Your order will be created as Pending payment — ' +
+      'payment details will appear here once ready.</div></div>';
   }
 
   function premiumView() {
     var plans = L.CATALOG[0].plans;
     var draft = draftFor(planId);
-    return '<button class="back" data-act="go-home">&larr; Wapas</button>' +
-      '<h2 class="page">Telegram Premium</h2>' +
-      '<div class="note">Plan choose karo. Discount checkout par pehle se laga hoga.</div>' +
+    return '<button class="back" data-act="go-home">' + ICON.back + 'Back</button>' +
+      '<section class="premium-hero rise"><span class="tagchip">TELEGRAM</span>' +
+      '<h2>Telegram Premium</h2>' +
+      '<div class="note">Choose your plan. The discount is pre-applied at checkout — no code needed.</div></section>' +
       plans.map(planCard).join('') +
-      '<label class="f">Tumhara Telegram username / UID</label>' +
+      '<label class="f">Your Telegram username / UID</label>' +
       '<input class="f" id="f-customer" placeholder="@username" value="' + esc(form.customerTelegram) + '">' +
-      '<label class="f">Delivery target — jis username par Premium chahiye</label>' +
+      '<label class="f">Delivery target — username to receive Premium</label>' +
       '<input class="f" id="f-target" placeholder="@username" value="' + esc(form.deliveryTarget) + '">' +
       '<div class="summary">' +
-      '<div class="line"><span>Telegram Premium (' + esc(draft.planLabel) + ')</span><span>' + L.formatINR(draft.basePaise) + '</span></div>' +
+      '<div class="line"><span>Telegram Premium (' + esc(draft.planLabel) + ')</span><b>' + L.formatINR(draft.basePaise) + '</b></div>' +
       (draft.discountPaise > 0
         ? '<div class="line"><span>' + (draft.firstPurchaseApplied ? 'First purchase discount' : 'Discount') +
-          ' (' + draft.discountPercent + '%)</span><span>-' + L.formatINR(draft.discountPaise) + '</span></div>'
+          ' (' + draft.discountPercent + '%)</span><span class="off-amt">-' + L.formatINR(draft.discountPaise) + '</span></div>'
         : '<div class="line"><span>Discount</span><span>—</span></div>') +
-      '<div class="total"><span>Total pay karo</span><span>' + L.formatINR(draft.payablePaise) + '</span></div>' +
+      '<div class="total"><span>Total to pay</span><span>' + L.formatINR(draft.payablePaise) + '</span></div>' +
       '</div>' + paymentBox() +
-      '<button class="btn" data-act="create-order">Order confirm karo — ' + L.formatINR(draft.payablePaise) + '</button>' +
-      '<div class="note" style="text-align:center;margin-top:8px">Order ke baad status Orders tab me dikhega.</div>';
+      '<button class="btn" data-act="create-order">Confirm order — ' + L.formatINR(draft.payablePaise) + ' ' + ICON.arrow + '</button>' +
+      '<div class="note" style="text-align:center;margin-top:9px">Track your order status in the Orders tab.</div>';
   }
 
-  function orderCard(o, admin) {
-    var html = '<div class="order"><div class="row"><div>' +
-      '<div style="font-weight:900;font-size:14px">' + esc(o.productName) + ' (' + esc(o.planLabel) + ')</div>' +
+  function orderCard(o, admin, i) {
+    var html = '<article class="order rise"' + delay(i || 0) + '><div class="row"><div>' +
+      '<div style="font-weight:950;font-size:14.5px">' + esc(o.productName) + ' (' + esc(o.planLabel) + ')</div>' +
       '<div class="note">Order ID: ' + esc(o.id) + '</div>' +
       '<div class="note">' + esc(new Date(o.at).toLocaleString('en-IN')) + '</div></div>' +
-      '<span class="badge' + (o.status === 'delivered' ? ' solid' : '') + '">' + esc(STATUS_LABEL[o.status] || o.status) + '</span></div>' +
-      '<div class="row" style="margin-top:8px"><span class="note">' +
+      '<span class="' + badgeCls(o.status) + '">' + esc(STATUS_LABEL[o.status] || o.status) + '</span></div>' +
+      '<div class="row" style="margin-top:10px;align-items:center"><span class="note">' +
       (o.discountPaise > 0 ? 'Price ' + L.formatINR(o.basePaise) + ' · Discount -' + L.formatINR(o.discountPaise) : 'Normal price') +
-      '</span><b style="color:var(--sky)">' + L.formatINR(o.payablePaise) + '</b></div>';
+      '</span><b style="font-size:16px">' + L.formatINR(o.payablePaise) + '</b></div>';
     if (admin) {
-      html += '<div class="note" style="margin-top:6px">Customer: ' + esc(o.customerTelegram || '-') +
+      html += '<div class="note" style="margin-top:7px">Customer: ' + esc(o.customerTelegram || '-') +
         '<br>Delivery target: ' + esc(o.deliveryTarget || '-') +
         (o.deliveryNote ? '<br>Delivery note: ' + esc(o.deliveryNote) : '') + '</div>' +
-        '<button class="btn ghost small" data-copy="' + esc(o.id) + '">Team ko bhejne wala text copy karo</button>';
+        '<button class="btn ghost small" data-copy="' + esc(o.id) + '">' + ICON.copy + 'Copy text for the team</button>';
       if (o.status === 'pending_payment') {
-        html += '<button class="btn small" data-status="paid" data-id="' + esc(o.id) + '">Paid mark karo</button>' +
+        html += '<button class="btn small" data-status="paid" data-id="' + esc(o.id) + '">Mark as Paid</button>' +
           '<button class="btn ghost small" data-status="failed" data-id="' + esc(o.id) + '">Payment failed</button>' +
           '<button class="btn ghost small" data-status="cancelled" data-id="' + esc(o.id) + '">Cancel</button>';
       } else if (o.status === 'paid') {
-        html += '<button class="btn small" data-status="sent_to_team" data-id="' + esc(o.id) + '">Team ko bhej diya</button>' +
+        html += '<button class="btn small" data-status="sent_to_team" data-id="' + esc(o.id) + '">Sent to team</button>' +
           '<button class="btn ghost small" data-status="refunded" data-id="' + esc(o.id) + '">Refund</button>';
       } else if (o.status === 'sent_to_team') {
-        html += '<label class="f">Delivery note (delivered se pehle zaroori)</label>' +
-          '<input class="f" data-note="' + esc(o.id) + '" placeholder="e.g. Premium @username par gift kar diya" value="' + esc(noteDraft[o.id] || '') + '">' +
-          '<button class="btn small" data-status="delivered" data-id="' + esc(o.id) + '">Delivered mark karo</button>' +
+        html += '<label class="f">Delivery note (required before Delivered)</label>' +
+          '<input class="f" data-note="' + esc(o.id) + '" placeholder="e.g. Premium gifted to @username" value="' + esc(noteDraft[o.id] || '') + '">' +
+          '<button class="btn small" data-status="delivered" data-id="' + esc(o.id) + '">Mark as Delivered</button>' +
           '<button class="btn ghost small" data-status="refunded" data-id="' + esc(o.id) + '">Refund</button>';
       }
     } else if (o.status === 'delivered' && o.deliveryNote) {
-      html += '<div class="note" style="margin-top:6px">Delivery: ' + esc(o.deliveryNote) + '</div>';
+      html += '<div class="note" style="margin-top:7px">Delivery: ' + esc(o.deliveryNote) + '</div>';
     }
-    return html + '</div>';
+    return html + '</article>';
   }
 
   function ordersView() {
     if (!myOrders().length) {
-      return '<h2 class="page">Orders</h2><div class="empty">Abhi koi order nahi hai.<br>Home se pehla order karo — first purchase par 70% OFF milega.</div>';
+      return '<h2 class="page">Orders</h2><div class="empty">' + ICON.receipt +
+        '<b>No orders yet</b>Place your first order from Home — get 70% OFF on your first purchase.</div>';
     }
-    return '<h2 class="page">Orders</h2>' +
-      myOrders().slice().reverse().map(function (o) { return orderCard(o, false); }).join('');
+    return '<h2 class="page">Orders</h2><div class="note">Live status for every order appears here.</div>' +
+      myOrders().slice().reverse().map(function (o, i) { return orderCard(o, false, i); }).join('');
   }
 
   function walletView() {
+    var setup = serverMode && serverPayment ? serverPayment : L.paymentSetup();
     return '<h2 class="page">Wallet</h2>' +
-      '<div class="summary"><div class="line"><span>Balance</span><span><b>₹0.00</b></span></div>' +
-      '<div class="line"><span>Payment setup</span><span>' + ((serverMode && serverPayment ? serverPayment : L.paymentSetup()).ready ? 'Ready' : 'Pending') + '</span></div></div>' +
+      '<section class="wallet-card rise"><div class="bal-k">ANOTE WALLET BALANCE</div>' +
+      '<div class="bal">₹0.00</div>' +
+      '<div class="note" style="color:rgba(255,255,255,.75)">Payment setup: <b style="color:#fff">' +
+      (setup.ready ? 'Ready' : 'Pending') + '</b></div></section>' +
       paymentBox() +
-      '<div class="note" style="margin-top:10px">Wallet me paisa add karna payment setup ke baad hi live hoga.</div>';
+      '<div class="note" style="margin-top:11px">Adding money to the wallet goes live after payment setup.</div>';
   }
 
   function profileView() {
-    var monthly = L.findPlan('premium-monthly').plan;
-    var offer = serverMode && firstPurchaseInfo
-      ? { ok: firstPurchaseInfo.eligible, reason: firstPurchaseInfo.reason }
-      : L.canApplyFirstPurchase(state, monthly);
+    var offer = offerState();
     var who = serverMode && serverUser
       ? (serverUser.demo ? 'Demo user (local test)' : (serverUser.firstName || 'Telegram user') +
           (serverUser.username ? ' @' + serverUser.username : ''))
       : 'Guest user';
     return '<h2 class="page">Profile</h2>' +
-      '<div class="card" style="margin-top:10px"><div class="tile">AO</div>' +
-      '<h3>' + esc(who) + '</h3><div class="note">' +
-      (serverMode ? (serverUser && serverUser.demo ? 'Server demo mode — asli Telegram login bot token ke baad' : 'Telegram se login hai') : 'Telegram se login bot live hone par hoga') + '</div>' +
-      '<div class="note" style="margin-top:8px">First purchase 70% OFF: <b>' +
-      (offer.ok ? 'Available hai' : offer.reason === 'already_used' ? 'Use ho gaya' : 'Budget khatm') + '</b></div>' +
-      '<div class="note">Total orders: <b>' + myOrders().length + '</b></div></div>' +
-      (serverMode ? '' : '<button class="btn ghost" data-act="reset">Is device ka demo data reset karo</button>') +
-      '<div class="note" style="margin-top:8px">' +
-      (serverMode ? 'Orders server par save hote hain.' : 'Ye prototype hai — data sirf is device ke browser me save hota hai, server par nahi.') + '</div>';
+      '<article class="card profile-card rise"><div class="tile tg">' + ICON.user + '</div>' +
+      '<h3 style="font-size:16px">' + esc(who) + '</h3><div class="note">' +
+      (serverMode ? (serverUser && serverUser.demo ? 'Server demo mode — real Telegram login after bot setup' : 'Signed in with Telegram') : 'Telegram sign-in will work once the bot is live') + '</div>' +
+      '<div class="offer-line">' + ICON.spark + '<span>First purchase 70% OFF: ' +
+      (offer.ok ? 'Available' : offer.reason === 'already_used' ? 'Already used' : 'Budget finished') + '</span></div>' +
+      '<div class="note" style="margin-top:11px">Total orders: <b style="color:var(--text)">' + myOrders().length + '</b></div></article>' +
+      (serverMode ? '' : '<button class="btn ghost" data-act="reset">Reset demo data on this device</button>') +
+      '<div class="note" style="margin-top:10px">' +
+      (serverMode ? 'Orders are saved on the server.' : 'Prototype mode — data is saved only in the browser on this device, not on the server.') + '</div>';
   }
 
   function adminView() {
     if (serverMode && !isAdmin) {
-      return '<h2 class="page">Admin</h2><div class="empty">Ye section sirf owner ke liye hai.</div>';
+      return '<h2 class="page">Admin</h2><div class="empty">' + ICON.shield + '<b>Owner only</b>This section is for the owner only.</div>';
     }
     var b = serverMode && adminBudget ? adminBudget : L.budgetSummary(state);
     var setup = serverMode && serverPayment ? serverPayment : L.paymentSetup();
     return '<h2 class="page">Admin</h2>' +
-      '<div class="note">Sirf owner ke liye. Budget customer ko kabhi nahi dikhta.</div>' +
+      '<div class="note">Owner only. The budget is never shown to customers.</div>' +
       '<div class="stat">' +
       '<div class="box"><div class="v">' + L.formatINR(b.budgetPaise) + '</div><div class="k">TOTAL BUDGET</div></div>' +
       '<div class="box"><div class="v">' + L.formatINR(b.heldPaise) + '</div><div class="k">USE / RESERVE</div></div>' +
       '<div class="box"><div class="v">' + L.formatINR(b.remainingPaise) + '</div><div class="k">BAAKI BUDGET</div></div></div>' +
-      '<div class="paybox"><b>Payment setup:</b> ' + (setup.ready ? 'Ready' : 'Pending — UPI ID / EXN Pay link abhi nahi diya gaya') +
-      '<br><b>Team destination:</b> ' + (teamDestinationSet ? 'Set hai' : 'abhi nahi diya gaya — order text copy karke khud bhejo') + '.</div>' +
-      '<h2 class="page" style="margin-top:16px">Saare orders (' + allOrders().length + ')</h2>' +
+      '<div class="paybox">' + ICON.alert + '<div><b>Payment setup:</b> ' + (setup.ready ? 'Ready' : 'Pending — UPI ID / EXN Pay link not added yet') +
+      '<br><b>Team destination:</b> ' + (teamDestinationSet ? 'Set' : 'not added yet — copy the order text and send it yourself') + '.</div></div>' +
+      '<div class="section-head"><h2>All orders</h2><span>' + allOrders().length + ' total</span></div>' +
       (allOrders().length
-        ? allOrders().slice().reverse().map(function (o) { return orderCard(o, true); }).join('')
-        : '<div class="empty">Abhi koi order nahi hai.</div>');
+        ? allOrders().slice().reverse().map(function (o, i) { return orderCard(o, true, i); }).join('')
+        : '<div class="empty">' + ICON.receipt + '<b>No orders yet</b></div>');
   }
 
-  var NAV = [['home', 'Home'], ['orders', 'Orders'], ['wallet', 'Wallet'], ['profile', 'Profile'], ['admin', 'Admin']];
+  var NAV = [
+    ['home', 'Home', 'home'], ['orders', 'Orders', 'receipt'], ['wallet', 'Wallet', 'wallet'],
+    ['profile', 'Profile', 'user'], ['admin', 'Admin', 'shield']
+  ];
   function render() {
     var html = view === 'premium' ? premiumView()
       : view === 'orders' ? ordersView()
       : view === 'wallet' ? walletView()
       : view === 'profile' ? profileView()
       : view === 'admin' ? adminView() : homeView();
-    document.getElementById('view').innerHTML = html;
+    var main = document.getElementById('view');
+    main.innerHTML = html;
+    main.classList.remove('view-anim');
+    void main.offsetWidth; /* restart tab transition */
+    main.classList.add('view-anim');
     document.getElementById('nav').innerHTML = NAV.map(function (n) {
       var on = view === n[0] || (view === 'premium' && n[0] === 'home');
-      return '<button class="' + (on ? 'on' : '') + '" data-nav="' + n[0] + '">' + n[1] + '</button>';
+      return '<button class="' + (on ? 'on' : '') + '" data-nav="' + n[0] + '">' + ICON[n[2]] + '<span>' + n[1] + '</span></button>';
     }).join('');
     bind();
   }
@@ -402,7 +887,7 @@
       var pos = search.selectionStart;
       render();
       var s2 = document.getElementById('search');
-      s2.focus(); s2.setSelectionRange(pos, pos);
+      if (s2) { s2.focus(); try { s2.setSelectionRange(pos, pos); } catch (e) {} }
     });
     document.querySelectorAll('[data-cat]').forEach(function (el) {
       el.addEventListener('click', function () { category = el.getAttribute('data-cat'); render(); });
@@ -411,7 +896,12 @@
       el.addEventListener('click', function () { go(el.getAttribute('data-nav')); });
     });
     document.querySelectorAll('[data-plan]').forEach(function (el) {
-      el.addEventListener('click', function () { planId = el.getAttribute('data-plan'); render(); });
+      el.addEventListener('click', function () {
+        var c = document.getElementById('f-customer'), t = document.getElementById('f-target');
+        if (c) form.customerTelegram = c.value;
+        if (t) form.deliveryTarget = t.value;
+        planId = el.getAttribute('data-plan'); render();
+      });
     });
     document.querySelectorAll('[data-note]').forEach(function (el) {
       el.addEventListener('input', function () { noteDraft[el.getAttribute('data-note')] = el.value; });
@@ -421,12 +911,12 @@
         var oid = el.getAttribute('data-copy');
         if (serverMode) {
           apiFetch('/api/admin/orders/' + encodeURIComponent(oid) + '/forward')
-            .then(function (r) { copyText(r.text, function () { toast('Order text copy ho gaya — team ko bhej do'); }); })
+            .then(function (r) { copyText(r.text, function () { toast('Order text copied — send it to the team'); }); })
             .catch(function (e) { toast(e.message); });
           return;
         }
         var order = state.orders.find(function (o) { return o.id === oid; });
-        if (order) copyText(L.formatOrderForTeam(order), function () { toast('Order text copy ho gaya — team ko bhej do'); });
+        if (order) copyText(L.formatOrderForTeam(order), function () { toast('Order text copied — send it to the team'); });
       });
     });
     document.querySelectorAll('[data-status]').forEach(function (el) {
@@ -439,7 +929,7 @@
           }).then(function () { return refreshBootstrap(); }).then(function () {
             render(); toast('Order ' + id + ' — ' + (STATUS_LABEL[status] || status));
           }).catch(function (e) {
-            toast(status === 'delivered' ? 'Pehle delivery note likho' : e.message);
+            toast(status === 'delivered' ? 'Write the delivery note first' : e.message);
           });
           return;
         }
@@ -448,7 +938,7 @@
           state = res.state; save(); render();
           toast('Order ' + id + ' — ' + (STATUS_LABEL[status] || status));
         } catch (e) {
-          toast(status === 'delivered' ? 'Pehle delivery note likho' : e.message);
+          toast(status === 'delivered' ? 'Write the delivery note first' : e.message);
         }
       });
     });
@@ -458,18 +948,18 @@
         if (act === 'open-premium') go('premium');
         else if (act === 'go-home') go('home');
         else if (act === 'reset') {
-          state = L.createState(); noteDraft = {}; save(); render(); toast('Demo data reset ho gaya');
+          state = L.createState(); noteDraft = {}; save(); render(); toast('Demo data reset');
         } else if (act === 'create-order') {
           form.customerTelegram = (document.getElementById('f-customer') || {}).value || '';
           form.deliveryTarget = (document.getElementById('f-target') || {}).value || '';
-          if (!form.deliveryTarget.trim()) { toast('Delivery target wala username likho'); return; }
+          if (!form.deliveryTarget.trim()) { toast('Enter the delivery target username'); return; }
           if (serverMode) {
             apiFetch('/api/orders', {
               method: 'POST',
               body: JSON.stringify({ planId: planId, customerTelegram: form.customerTelegram, deliveryTarget: form.deliveryTarget })
             }).then(function (r) {
               return refreshBootstrap().then(function () {
-                toast('Order ban gaya: ' + r.order.id + ' — Pending payment');
+                toast('Order created: ' + r.order.id + ' — Pending payment');
                 go('orders');
               });
             }).catch(function (e) { toast(e.message); });
@@ -477,7 +967,7 @@
           }
           var made = L.createOrder(state, planId, form);
           state = made.state; save();
-          toast('Order ban gaya: ' + made.order.id + ' — Pending payment');
+          toast('Order created: ' + made.order.id + ' — Pending payment');
           go('orders');
         }
       });

@@ -214,7 +214,7 @@ test('webhook with token: /start /orders /help replies via injected fetch, secre
       calls[0].body.reply_markup.inline_keyboard[0][0].web_app.url,
       'https://example.invalid'
     );
-    assert.ok(calls[1].body.text.includes('koi order nahi'));
+    assert.ok(calls[1].body.text.includes('no orders yet'));
     // No official-collaboration / badge claim in bot copy.
     for (const c of calls) {
       assert.ok(!/official collaboration|blue tick|affiliat/i.test(c.body.text), c.body.text);
@@ -239,7 +239,7 @@ test('setupBot: refuses without token/url; with fake fetch sets webhook+commands
   assert.equal(res.me.username, 'AnoteOfficialBot');
 });
 
-test('static Mini App: ANOTE OFFICIAL, sky/white, no badge/collaboration claim', async () => {
+test('static Mini App: ANOTE OFFICIAL, rich multi-colour redesign, no badge/collaboration claim', async () => {
   await withServer(null, async (base) => {
     const res = await fetch(base + '/');
     const html = await res.text();
@@ -250,5 +250,18 @@ test('static Mini App: ANOTE OFFICIAL, sky/white, no badge/collaboration claim',
     assert.equal((await fetch(base + '/../config.js')).status, 404);
   });
   const css = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
-  assert.ok(css.includes('#0284c7') && css.includes('#ffffff'));
+  // Deep ink base + distinct per-product colours (not 2-colour sky/white,
+  // no neon glow, no royal purple/gold theme).
+  assert.ok(css.includes('#0f1115'), 'deep ink base');
+  for (const hex of ['#0f766e', '#e4572e', '#d97706', '#ea580c', '#2563eb']) {
+    assert.ok(css.includes(hex), 'product colour ' + hex);
+  }
+  assert.ok(!/neon|royal/i.test(css), 'no neon/royal theme');
+  assert.ok(css.includes('70%') && css.includes('Price coming soon'));
+  // English-only UI + OFFICIAL STORE branding + splash + artwork.
+  assert.ok(css.includes('OFFICIAL STORE') && css.includes('id="splash"') && css.includes('artwork.webp'));
+  assert.ok(!/karo|chahiye|jald|Wapas|bachaoge/.test(css), 'no Hinglish in Mini App UI');
+  const inline = css.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(inline, 'inline script present');
+  assert.doesNotThrow(() => new Function(inline[1]), 'inline script parses');
 });
