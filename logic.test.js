@@ -404,3 +404,16 @@ test('yearly Rs.649 consumed on paid, restored on reject', () => {
   assert.equal(state.specialOffers.u1.used, false, 'rejected restores deal');
   assert.equal(L.draftOrder(state, 'premium-annual', null, 'u1').payablePaise, 64900);
 });
+
+test('owner copy grant is messages-only and idempotent', () => {
+  const g1 = L.applyOwnerCopyGrant(L.createState(), '8529214387');
+  assert.equal(g1.changed, true);
+  assert.equal(g1.state.wallets['8529214387'], undefined, 'no wallet credit');
+  assert.equal(g1.state.specialOffers['8529214387'], undefined, 'no offer');
+  let state = L.markOwnerCopyMessageSent(g1.state, '8529214387', 1);
+  state = L.markOwnerCopyMessageSent(state, '8529214387', 2);
+  const g2 = L.applyOwnerCopyGrant(state, '8529214387');
+  assert.equal(g2.changed, false, 'repeat call does nothing');
+  assert.equal(g2.grant.message1Sent, true);
+  assert.equal(g2.grant.message2Sent, true);
+});

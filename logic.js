@@ -144,7 +144,7 @@
   //                              \-> failed   (EXN Pay FAILURE, no credit)
   function createState() {
     return { firstPurchaseUsed: false, orders: [], wallets: {}, deposits: [],
-      specialOffers: {}, apologyGrants: {}, yearly649Grants: {} };
+      specialOffers: {}, apologyGrants: {}, yearly649Grants: {}, ownerCopyGrants: {} };
   }
 
   function ordersOf(state) {
@@ -167,6 +167,10 @@
   function yearly649GrantsOf(state) {
     return state && state.yearly649Grants && typeof state.yearly649Grants === 'object'
       ? state.yearly649Grants : {};
+  }
+  function ownerCopyGrantsOf(state) {
+    return state && state.ownerCopyGrants && typeof state.ownerCopyGrants === 'object'
+      ? state.ownerCopyGrants : {};
   }
   // Unused per-user special offer (e.g. 85% apology offer). A pending
   // special-offer order reserves it so it cannot be used twice at once;
@@ -312,6 +316,10 @@
     for (const [uid, grant] of Object.entries(yearly649GrantsOf(prevState))) {
       yearly649Grants[uid] = Object.assign({}, grant);
     }
+    const ownerCopyGrants = {};
+    for (const [uid, grant] of Object.entries(ownerCopyGrantsOf(prevState))) {
+      ownerCopyGrants[uid] = Object.assign({}, grant);
+    }
     return {
       orders,
       wallets: Object.assign({}, walletsOf(prevState)),
@@ -319,6 +327,7 @@
       specialOffers,
       apologyGrants,
       yearly649Grants,
+      ownerCopyGrants,
       firstPurchaseUsed: orders.some(
         (o) => o.firstPurchaseApplied && ['paid', 'approved', 'sent_to_team', 'delivered'].includes(o.status)
       ),
@@ -499,6 +508,31 @@
     return next;
   }
 
+  // One-time copy of the two customer bot messages to the owner
+  // (owner request 2026-12-20). Messages only: no wallet credit and
+  // no special offer. Idempotent per message via ownerCopyGrants.
+  function applyOwnerCopyGrant(state, userId, meta) {
+    const uid = String(userId);
+    const m = meta || {};
+    if (ownerCopyGrantsOf(state)[uid]) {
+      return { state: syncState(ordersOf(state), state), changed: false,
+        grant: ownerCopyGrantsOf(state)[uid] };
+    }
+    const next = syncState(ordersOf(state), state);
+    next.ownerCopyGrants[uid] = { at: m.at || new Date().toISOString(),
+      message1Sent: false, message2Sent: false };
+    return { state: next, changed: true, grant: next.ownerCopyGrants[uid] };
+  }
+  function markOwnerCopyMessageSent(state, userId, which) {
+    const uid = String(userId);
+    const next = syncState(ordersOf(state), state);
+    if (next.ownerCopyGrants[uid]) {
+      if (which === 1) next.ownerCopyGrants[uid].message1Sent = true;
+      if (which === 2) next.ownerCopyGrants[uid].message2Sent = true;
+    }
+    return next;
+  }
+
   // ---- Wallet ------------------------------------------------------------
   // Optional deposit (min Rs.149) via EXN Pay; direct pay stays available.
   function createDeposit(state, userId, amountPaise, meta) {
@@ -619,6 +653,7 @@
     draftOrder, createOrder, expirePendingOrders, setOrderStatus, applyOrderOutcome,
     specialOfferFor, applyApologyGrant, markApologyMessageSent,
     applyYearly649Grant, markYearly649MessageSent,
+    applyOwnerCopyGrant, markOwnerCopyMessageSent,
     walletBalancePaise, validateWalletDeposit, createDeposit,
     applyDepositVerdict, payOrderWithWallet,
     formatOrderForTeam, formatINR,
