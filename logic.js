@@ -118,19 +118,21 @@
     return null;
   }
 
-  function priceFor(plan, eligible, config) {
+  function priceFor(plan, eligible, config, percentOverride) {
     const cfg = Object.assign({}, CONFIG, config || {});
     if (!plan || typeof plan.pricePaise !== 'number') {
       throw new Error('priceFor: plan with numeric pricePaise is required');
     }
-    const percent = eligible ? cfg.firstPurchaseDiscountPercent : cfg.normalDiscountPercent;
+    const percent = typeof percentOverride === 'number' ? percentOverride
+      : eligible ? cfg.firstPurchaseDiscountPercent : cfg.normalDiscountPercent;
     const discountPaise = Math.round((plan.pricePaise * percent) / 100);
     return {
       basePaise: plan.pricePaise,
       discountPercent: percent,
       discountPaise,
       payablePaise: plan.pricePaise - discountPaise,
-      firstPurchaseApplied: Boolean(eligible) && percent > 0,
+      firstPurchaseApplied: typeof percentOverride !== 'number' && Boolean(eligible) && percent > 0,
+      specialOfferApplied: false,
     };
   }
 
@@ -141,7 +143,8 @@
   // Deposit status: pending -> credited (EXN Pay SUCCESS, exactly once)
   //                              \-> failed   (EXN Pay FAILURE, no credit)
   function createState() {
-    return { firstPurchaseUsed: false, orders: [], wallets: {}, deposits: [] };
+    return { firstPurchaseUsed: false, orders: [], wallets: {}, deposits: [],
+      specialOffers: {}, apologyGrants: {} };
   }
 
   function ordersOf(state) {
@@ -152,6 +155,26 @@
   }
   function depositsOf(state) {
     return state && Array.isArray(state.deposits) ? state.deposits : [];
+  }
+  function specialOffersOf(state) {
+    return state && state.specialOffers && typeof state.specialOffers === 'object'
+      ? state.specialOffers : {};
+  }
+  function apologyGrantsOf(state) {
+    return state && state.apologyGrants && typeof state.apologyGrants === 'object'
+      ? state.apologyGrants : {};
+  }
+  // Unused per-user special offer (e.g. 85% apology offer). A pending
+  // special-offer order reserves it so it cannot be used twice at once;
+  // failed/cancelled/rejected orders release it (see setOrderStatus).
+  function specialOfferFor(state, userId) {
+    if (userId == null) return null;
+    const offer = specialOffersOf(state)[String(userId)];
+    if (!offer || offer.used || !(offer.percent > 0)) return null;
+    const reserved = ordersOf(state).some((o) => o.specialOfferApplied &&
+      OFFER_BLOCKING.includes(o.status) &&
+      String(o.telegramUserId) === String(userId));
+    return reserved ? null : offer;
   }
   function walletBalancePaise(state, userId) {
     const bal = walletsOf(state)[String(userId)];
@@ -182,7 +205,7 @@
   function budgetSummary(state, config) {
     const cfg = Object.assign({}, CONFIG, config || {});
     const heldPaise = ordersOf(state)
-      .filter((o) => o.firstPurchaseApplied && BUDGET_HOLDING.includes(o.status))
+      .filter((o) => (o.firstPurchaseApplied || o.specialOfferApplied) && BUDGET_HOLDING.includes(o.status))
       .reduce((sum, o) => sum + (o.discountPaise || 0), 0);
     return {
       budgetPaise: cfg.sponsorBudgetPaise,
@@ -216,6 +239,22 @@
     if (!found.product.buyable) {
       throw new Error('draftOrder: product is not buyable yet: ' + found.product.id);
     }
+    // Special offer (85% apology) overrides first-purchase 70% and the
+    // Rs.199 game minimum; budget reserve = its discount amount.
+    const special = specialOfferFor(state, userId);
+    if (special) {
+      const specialPrice = priceFor(found.plan, false, config, special.percent);
+      if (budgetSummary(state, config).remainingPaise >= specialPrice.discountPaise) {
+        return Object.assign({
+          planId: found.plan.id, productId: found.product.id,
+          productName: found.product.name, planLabel: found.plan.label,
+          period: found.plan.period,
+          offerReason: 'special_offer',
+          offerMessage: special.percent + '% OFF special offer applied',
+          gameOfferMin: Boolean(found.product.gameOfferMin),
+        }, specialPrice, { specialOfferApplied: true, firstPurchaseApplied: false });
+      }
+    }
     const offer = canApplyFirstPurchase(state, found.plan, config, userId, found.product);
     const price = priceFor(found.plan, offer.ok, config);
     return Object.assign(
@@ -234,10 +273,20 @@
 
   // Preserve wallets/deposits through every order transition.
   function syncState(orders, prevState) {
+    const specialOffers = {};
+    for (const [uid, offer] of Object.entries(specialOffersOf(prevState))) {
+      specialOffers[uid] = Object.assign({}, offer);
+    }
+    const apologyGrants = {};
+    for (const [uid, grant] of Object.entries(apologyGrantsOf(prevState))) {
+      apologyGrants[uid] = Object.assign({}, grant);
+    }
     return {
       orders,
       wallets: Object.assign({}, walletsOf(prevState)),
       deposits: depositsOf(prevState).slice(),
+      specialOffers,
+      apologyGrants,
       firstPurchaseUsed: orders.some(
         (o) => o.firstPurchaseApplied && ['paid', 'approved', 'sent_to_team', 'delivered'].includes(o.status)
       ),
@@ -309,6 +358,15 @@
     });
     orders[idx] = updated;
     let next = syncState(orders, state);
+    // Special offer: consumed only once paid; rejected/failed/refunded
+    // restores it for the next order.
+    if (current.specialOfferApplied && current.telegramUserId != null) {
+      const uid = String(current.telegramUserId);
+      if (next.specialOffers[uid]) {
+        next.specialOffers[uid].used =
+          ['paid', 'approved', 'sent_to_team', 'delivered'].includes(status);
+      }
+    }
     // Wallet-paid order rejected/refunded: balance returns automatically,
     // exactly once. EXN-Pay-paid stays manual-refund-pending (no refund API).
     if ((status === 'rejected' || status === 'refunded') &&
@@ -341,7 +399,40 @@
       deliveryNote: '',
       statusHistory: [{ status: outcome === 'success' ? 'paid' : outcome, at }],
     });
-    return { state: syncState(ordersOf(state).concat(order), state), order };
+    const next = syncState(ordersOf(state).concat(order), state);
+    if (order.specialOfferApplied && order.telegramUserId != null &&
+        next.specialOffers[String(order.telegramUserId)]) {
+      next.specialOffers[String(order.telegramUserId)].used = outcome === 'success';
+    }
+    return { state: next, order };
+  }
+
+  // One-time apology grant (owner 2026-12-20, Monthly plan removal):
+  // +Rs.20 wallet credit and an 85% OFF special offer for the next order.
+  // Idempotent via state.apologyGrants[userId] — repeat calls never
+  // credit twice. Message sending is the server's job (messageSent flag).
+  function applyApologyGrant(state, userId, meta) {
+    const uid = String(userId);
+    const m = meta || {};
+    if (apologyGrantsOf(state)[uid]) {
+      return { state: syncState(ordersOf(state), state), changed: false,
+        balancePaise: walletBalancePaise(state, uid),
+        grant: apologyGrantsOf(state)[uid] };
+    }
+    const next = syncState(ordersOf(state), state);
+    next.wallets[uid] = (next.wallets[uid] || 0) + 2000;
+    next.specialOffers[uid] = { percent: 85, reason: 'apology-monthly-plan',
+      used: false, grantedAt: m.at || new Date().toISOString() };
+    next.apologyGrants[uid] = { at: m.at || new Date().toISOString(),
+      creditPaise: 2000, messageSent: false };
+    return { state: next, changed: true, balancePaise: next.wallets[uid],
+      grant: next.apologyGrants[uid] };
+  }
+  function markApologyMessageSent(state, userId) {
+    const uid = String(userId);
+    const next = syncState(ordersOf(state), state);
+    if (next.apologyGrants[uid]) next.apologyGrants[uid].messageSent = true;
+    return next;
   }
 
   // ---- Wallet ------------------------------------------------------------
@@ -440,7 +531,7 @@
       'Price: ' + formatINR(order.basePaise) +
         (order.discountPaise > 0
           ? ' | Discount: ' + order.discountPercent + '% (-' + formatINR(order.discountPaise) + ')' +
-            (order.firstPurchaseApplied ? ' [First purchase]' : '')
+            (order.specialOfferApplied ? ' [Special offer]' : order.firstPurchaseApplied ? ' [First purchase]' : '')
           : ' | Discount: none'),
       'Status: ' + statusLabel(order.status),
       'Customer Telegram: ' + (order.customerTelegram || '-'),
@@ -462,6 +553,7 @@
     paymentSetup, findPlan, priceFor, createState,
     isFirstPurchaseEligible, budgetSummary, canApplyFirstPurchase,
     draftOrder, createOrder, expirePendingOrders, setOrderStatus, applyOrderOutcome,
+    specialOfferFor, applyApologyGrant, markApologyMessageSent,
     walletBalancePaise, validateWalletDeposit, createDeposit,
     applyDepositVerdict, payOrderWithWallet,
     formatOrderForTeam, formatINR,

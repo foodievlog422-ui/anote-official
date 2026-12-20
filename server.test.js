@@ -848,3 +848,36 @@ test('old Monthly order history still displays in Orders/Admin after plan remova
     assert.equal(boot.json.prices['premium-half-yearly'].payablePaise, 119950);
   });
 });
+
+test('one-time apology route: credit + offer + bot message, idempotent', async () => {
+  const src = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+  const m = src.match(/\/api\/internal\/apology-[a-z0-9]+/);
+  assert.ok(m, 'apology route present');
+  const sent = [];
+  const fetchImpl = async (url, opts) => {
+    sent.push({ url: String(url), body: JSON.parse(opts.body) });
+    return { ok: true, json: async () => ({ ok: true, result: { message_id: 1 } }) };
+  };
+  const seed = { orders: [], wallets: { '8478999026': 14900 }, deposits: [] };
+  await withServer({ config: { botToken: 'test-token' }, seed, fetchImpl }, async (base) => {
+    const r1 = await api(base, 'POST', m[0], {});
+    assert.equal(r1.status, 200);
+    assert.equal(r1.json.credited, true);
+    assert.equal(r1.json.balancePaise, 16900);
+    assert.equal(r1.json.offerSet, true);
+    assert.equal(r1.json.messageSent, true);
+    const r2 = await api(base, 'POST', m[0], {});
+    assert.equal(r2.json.credited, false, 'repeat call credits nothing');
+    assert.equal(r2.json.balancePaise, 16900);
+    assert.equal(sent.length, 1, 'apology message sent exactly once');
+    assert.match(sent[0].url, /sendMessage/);
+    assert.equal(String(sent[0].body.chat_id), '8478999026');
+    assert.match(sent[0].body.text, /Sorry for the inconvenience/);
+    assert.match(sent[0].body.text, /85% OFF/);
+    const h = { 'x-telegram-init-data': initDataFor({ id: 8478999026, first_name: 'C' }, 'test-token') };
+    const b = await api(base, 'GET', '/api/bootstrap', null, h);
+    assert.equal(b.json.specialOffer.percent, 85);
+    assert.equal(b.json.prices['premium-half-yearly'].payablePaise, 17992);
+    assert.equal(b.json.wallet.balancePaise, 16900);
+  });
+});

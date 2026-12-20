@@ -300,6 +300,8 @@ function createHandler(options) {
           payment: L.paymentSetup(cfg.payment),
           normalDiscountPercent: cfg.normalDiscountPercent,
           firstPurchase: { eligible: offer.ok, reason: offer.reason },
+          specialOffer: (() => { const so = L.specialOfferFor(state, userId);
+            return so ? { percent: so.percent, reason: so.reason } : null; })(),
           prices: planPrices(state, userId),
           wallet: walletInfo(state, userId),
           orders: ownOrders(state, userId).map(publicOrder),
@@ -603,6 +605,34 @@ function createHandler(options) {
         } catch (e) {
           return sendJson(res, 409, { ok: false, error: 'BAD_TRANSITION', message: e.message });
         }
+      }
+
+      // One-time apology action (owner 2026-12-20): Rs.20 wallet credit
+      // + 85% OFF special offer + bot apology message for the customer
+      // whose Monthly order was rejected. Idempotent in logic.js; this
+      // route is removed right after it is called once.
+      if (req.method === 'POST' && pathname === '/api/internal/apology-28e4d8a03c8a7a48076db97b') {
+        if (!telegramMode) return sendJson(res, 501, { ok: false, error: 'BOT_DEFERRED' });
+        const targetUserId = '8478999026';
+        const state = await loadState();
+        const grant = L.applyApologyGrant(state, targetUserId);
+        if (grant.changed) await store.save(grant.state);
+        let messageSent = Boolean(grant.grant && grant.grant.messageSent);
+        if (!messageSent) {
+          await telegramApi(cfg.botToken, 'sendMessage', {
+            chat_id: targetUserId,
+            text: 'Sorry for the inconvenience. Our bot was being updated, and the Monthly plan you ordered is currently unavailable due to a temporary server issue, so we had to cancel your order and refund the full amount to your wallet. As an apology, we have added \u20B920 to your wallet. You can buy the Half Yearly plan instead, and on your next order you will get 85% OFF. Thank you for understanding. \u2014 ANOTE OFFICIAL',
+          }, fetchImpl);
+          messageSent = true;
+          await store.save(L.markApologyMessageSent(grant.state, targetUserId));
+        }
+        const finalState = await loadState();
+        return sendJson(res, 200, {
+          ok: true, credited: grant.changed,
+          balancePaise: L.walletBalancePaise(finalState, targetUserId),
+          offerSet: Boolean(L.specialOfferFor(finalState, targetUserId)),
+          messageSent,
+        });
       }
 
       // ---- admin ----

@@ -36,6 +36,8 @@ function normalize(data) {
     orders: Array.isArray(d.orders) ? d.orders : [],
     wallets: d.wallets && typeof d.wallets === 'object' && !Array.isArray(d.wallets) ? d.wallets : {},
     deposits: Array.isArray(d.deposits) ? d.deposits : [],
+    specialOffers: d.specialOffers && typeof d.specialOffers === 'object' && !Array.isArray(d.specialOffers) ? d.specialOffers : {},
+    apologyGrants: d.apologyGrants && typeof d.apologyGrants === 'object' && !Array.isArray(d.apologyGrants) ? d.apologyGrants : {},
   };
 }
 

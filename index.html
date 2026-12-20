@@ -541,7 +541,7 @@
   var noteDraft = {};
   var serverMode = false, serverUser = null, isAdmin = true;
   var serverPrices = null, serverPayment = null, adminBudget = null;
-  var firstPurchaseInfo = null, ownOrdersList = [], adminOrdersList = [];
+  var firstPurchaseInfo = null, specialOfferInfo = null, ownOrdersList = [], adminOrdersList = [];
   var serverWallet = null, depositAmount = '149';
   var teamDestinationSet = false;
   function initData() {
@@ -565,6 +565,7 @@
       serverUser = b.user; isAdmin = b.isAdmin;
       serverPrices = b.prices; serverPayment = b.payment;
       firstPurchaseInfo = b.firstPurchase;
+      specialOfferInfo = b.specialOffer || null;
       ownOrdersList = b.orders || [];
       serverWallet = b.wallet || null;
       adminOrdersList = b.admin ? b.admin.orders : [];
@@ -635,6 +636,16 @@
   function delay(i) { return ' style="animation-delay:' + (i * 65) + 'ms"'; }
 
   function offerBanner() {
+    if (specialOfferInfo) {
+      var sdraft = draftFor('premium-half-yearly');
+      return '<section class="hero rise"><div class="glow"></div>' +
+        '<img class="hero-art" src="artwork.webp" alt="ANOTE Official Store">' +
+        '<span class="kicker">SPECIAL OFFER FOR YOU</span>' +
+        '<div class="big">' + specialOfferInfo.percent + '% <span>OFF</span></div>' +
+        '<p class="small">' + specialOfferInfo.percent + '% OFF special offer applied on your next order — no code needed.</p>' +
+        '<div class="hero-row"><button class="hero-cta" data-act="open-premium">View Premium ' + ICON.arrow + '</button>' +
+        '<span class="hero-price">' + L.formatINR(sdraft.payablePaise) + ' onwards <s>' + L.formatINR(sdraft.basePaise) + '</s></span></div></section>';
+    }
     var offer = offerState();
     var draft = draftFor('premium-half-yearly');
     if (offer.ok) {
@@ -645,7 +656,7 @@
         '<p class="small">Discount is pre-applied on the first order of every new user — no code needed.</p>' +
         '<div class="hero-row"><button class="hero-cta" data-act="open-premium">View Premium ' + ICON.arrow + '</button>' +
         '<span class="hero-price">' + L.formatINR(draft.payablePaise) + ' onwards' +
-        (draft.firstPurchaseApplied ? ' <s>' + L.formatINR(draft.basePaise) + '</s>' : '') + '</span></div></section>';
+        ((draft.firstPurchaseApplied || draft.specialOfferApplied) ? ' <s>' + L.formatINR(draft.basePaise) + '</s>' : '') + '</span></div></section>';
     }
     var title = offer.reason === 'already_used' ? 'First purchase offer already used' : 'First purchase offer has ended';
     return '<section class="hero off rise"><span class="kicker">OFFER</span>' +
@@ -668,7 +679,7 @@
       '<span class="tagchip">' + meta.chip + '</span></div>' +
       '<h3>' + esc(p.name) + '</h3><div class="note">' + esc(p.note) + ' · Half Yearly and Yearly plans</div>' +
       '<div class="price">' + L.formatINR(draft.payablePaise) + ' onwards' +
-      (draft.firstPurchaseApplied ? ' <s>' + L.formatINR(draft.basePaise) + '</s>' : '') + '</div>' +
+      ((draft.firstPurchaseApplied || draft.specialOfferApplied) ? ' <s>' + L.formatINR(draft.basePaise) + '</s>' : '') + '</div>' +
       '<button class="btn" data-act="open-premium">Buy now ' + ICON.arrow + '</button></article>';
   }
 
@@ -679,8 +690,8 @@
       var cheapest = p.plans.slice().sort(function(a,b){return a.pricePaise-b.pricePaise;})[0];
       var draft = draftFor(cheapest.id);
       body = '<div class="price">' + L.formatINR(draft.payablePaise) + ' onwards' +
-        (draft.firstPurchaseApplied ? ' <s>' + L.formatINR(draft.basePaise) + '</s>' : '') + '</div>' +
-        (p.gameOfferMin ? '<div class="note">70% OFF on first purchase when payable is ₹199 or more after discount.</div>' : '') +
+        ((draft.firstPurchaseApplied || draft.specialOfferApplied) ? ' <s>' + L.formatINR(draft.basePaise) + '</s>' : '') + '</div>' +
+        (p.gameOfferMin && !draft.specialOfferApplied ? '<div class="note">70% OFF on first purchase when payable is ₹199 or more after discount.</div>' : draft.specialOfferApplied ? '<div class="note">85% OFF special offer applied.</div>' : '') +
         '<button class="btn" data-open-product="' + p.id + '">Buy</button>';
     } else {
       body = '<div><span class="soon">Price coming soon</span></div>' +
@@ -736,7 +747,7 @@
       '<div class="note"><s>' + L.formatINR(draft.basePaise) + (plan.period ? '/' + plan.period : '') + '</s> normal price</div>' +
       (draft.discountPaise > 0
         ? '<div class="save">You save ' + L.formatINR(draft.discountPaise) +
-          (draft.firstPurchaseApplied ? ' (first purchase 70% OFF)' : '') + '</div>'
+          (draft.specialOfferApplied ? ' (85% OFF special offer applied)' : draft.firstPurchaseApplied ? ' (first purchase 70% OFF)' : '') + '</div>'
         : draft.offerReason === 'below_minimum' ? '<div class="note" style="color:#fca5a5">70% OFF needs minimum ₹199 payable after discount — this pack is too small, choose a bigger pack.</div>' : '<div class="note">Normal price</div>') +
       '</div></div><div><div class="amt">' + L.formatINR(draft.payablePaise) + (plan.period ? '<span style="font-size:12px;color:var(--muted);font-weight:800">/' + plan.period + '</span>' : '') + '</div>' + perMonth +
       '</div></div></div>';
@@ -771,7 +782,7 @@
       '<div class="summary">' +
       '<div class="line"><span>' + esc(product.name) + ' (' + esc(draft.planLabel) + ')</span><b>' + L.formatINR(draft.basePaise) + '</b></div>' +
       (draft.discountPaise > 0
-        ? '<div class="line"><span>' + (draft.firstPurchaseApplied ? 'First purchase discount' : 'Discount') +
+        ? '<div class="line"><span>' + (draft.specialOfferApplied ? '85% OFF special offer applied' : draft.firstPurchaseApplied ? 'First purchase discount' : 'Discount') +
           ' (' + draft.discountPercent + '%)</span><span class="off-amt">-' + L.formatINR(draft.discountPaise) + '</span></div>'
         : '<div class="line"><span>Discount</span><span>—</span></div>') +
       (draft.offerReason === 'below_minimum' ? '<div class="line"><span style="color:#fca5a5">70% OFF needs minimum ₹199 payable after discount. This pack is too small for the offer — choose a bigger pack to get 70% OFF, or pay normal price.</span></div>' : '') +

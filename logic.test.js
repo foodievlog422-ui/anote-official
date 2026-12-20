@@ -323,3 +323,50 @@ test('unpaid checkout expires 30m, releases budget+eligibility, cannot approve/d
   assert.equal(L.budgetSummary(exp.state).heldPaise,0);
   assert.equal(L.isFirstPurchaseEligible(exp.state,'u1'),true);
 });
+
+test('apology grant: +Rs.20 credit, 85% special offer, idempotent', () => {
+  let state = L.createState();
+  state.wallets['8478999026'] = 14900;
+  const g1 = L.applyApologyGrant(state, '8478999026');
+  assert.equal(g1.changed, true);
+  assert.equal(g1.balancePaise, 16900);
+  const g2 = L.applyApologyGrant(g1.state, '8478999026');
+  assert.equal(g2.changed, false);
+  assert.equal(g2.balancePaise, 16900, 'no double credit');
+  assert.equal(L.specialOfferFor(g2.state, '8478999026').percent, 85);
+  assert.equal(L.specialOfferFor(g2.state, 'someone-else'), null);
+});
+
+test('special offer 85% overrides 70%, any product, min Rs.199 waived', () => {
+  let state = L.applyApologyGrant(L.createState(), 'u1').state;
+  const half = L.draftOrder(state, 'premium-half-yearly', null, 'u1');
+  assert.equal(half.discountPercent, 85);
+  assert.equal(half.payablePaise, 17992);
+  assert.equal(half.specialOfferApplied, true);
+  assert.equal(half.firstPurchaseApplied, false);
+  assert.equal(half.offerMessage, '85% OFF special offer applied');
+  const small = L.draftOrder(state, 'ff-100', null, 'u1');
+  assert.equal(small.payablePaise, 1200, 'small pack gets 85%, no Rs.199 minimum');
+  const other = L.draftOrder(state, 'premium-half-yearly', null, 'u2');
+  assert.equal(other.discountPercent, 70, 'other users keep first-purchase 70%');
+});
+
+test('special offer consumed on paid, restored on reject/failed', () => {
+  let state = L.applyApologyGrant(L.createState(), 'u1').state;
+  let made = L.createOrder(state, 'premium-half-yearly',
+    { telegramUserId: 'u1', deliveryTarget: '@x' }, { id: 'GS-SO1' });
+  state = made.state;
+  assert.equal(L.specialOfferFor(state, 'u1'), null, 'pending order reserves offer');
+  assert.equal(L.budgetSummary(state).heldPaise, made.order.discountPaise);
+  state = L.setOrderStatus(state, 'GS-SO1', 'paid').state;
+  assert.equal(state.specialOffers.u1.used, true, 'consumed on paid');
+  assert.equal(L.draftOrder(state, 'premium-half-yearly', null, 'u1').discountPercent, 70);
+  state = L.setOrderStatus(state, 'GS-SO1', 'rejected').state;
+  assert.equal(state.specialOffers.u1.used, false, 'rejected restores offer');
+  assert.equal(L.draftOrder(state, 'premium-half-yearly', null, 'u1').discountPercent, 85);
+  assert.equal(L.budgetSummary(state).heldPaise, 0, 'budget reserve released');
+  made = L.createOrder(state, 'premium-half-yearly',
+    { telegramUserId: 'u1', deliveryTarget: '@x' }, { id: 'GS-SO2' });
+  state = L.setOrderStatus(made.state, 'GS-SO2', 'failed').state;
+  assert.equal(state.specialOffers.u1.used, false, 'failed payment keeps offer');
+});
