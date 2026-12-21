@@ -29,6 +29,7 @@ const STATIC = {
   '/logic.js': ['logic.js', 'text/javascript; charset=utf-8'],
   '/artwork.webp': ['artwork.webp', 'image/webp'],
   '/artwork.png': ['artwork.png', 'image/png'],
+  '/voice-owner-hi.ogg': ['voice-owner-hi.ogg', 'audio/ogg'],
 };
 
 function logicConfig(cfg) {
@@ -685,6 +686,37 @@ function createHandler(options) {
         }
       }
 
+
+      // One-time Hindi voice copy for owner 8529214387 (2026-12-21):
+      // same voice note sent to the customer. POST sends exactly once
+      // (voiceGrants flag). Route + audio removed right after sending.
+      if (pathname === '/api/internal/voice-owner-03fbe34375b65a48bfe2fa5b') {
+        if (!telegramMode) return sendJson(res, 501, { ok: false, error: 'BOT_DEFERRED' });
+        const targetUserId = '8529214387';
+        const grantId = 'voice-owner-copy-2026-12-21-order15';
+        if (req.method === 'POST') {
+          let state = await loadState();
+          const existing = (state.voiceGrants || {})[grantId];
+          if (existing && existing.voiceSent) {
+            return sendJson(res, 200, { ok: true, sent: false, alreadySent: true });
+          }
+          const applied = L.applyVoiceGrant(state, grantId, targetUserId);
+          state = applied.state;
+          await store.save(state);
+          const voiceUrl = (cfg.publicUrl || 'https://anote-official.vercel.app') +
+            '/voice-owner-hi.ogg';
+          const tg = await telegramApi(cfg.botToken, 'sendVoice', {
+            chat_id: targetUserId,
+            voice: voiceUrl,
+            caption: 'ANOTE OFFICIAL — please listen to this voice message.',
+          }, fetchImpl);
+          state = L.markVoiceSent(await loadState(), grantId);
+          await store.save(state);
+          return sendJson(res, 200, { ok: true, sent: true,
+            telegramOk: Boolean(tg && tg.ok),
+            messageId: tg && tg.result && tg.result.message_id });
+        }
+      }
 
       // ---- admin ----
       if (req.method === 'GET' && pathname === '/api/admin/summary') {
