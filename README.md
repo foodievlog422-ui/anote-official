@@ -101,7 +101,11 @@ the owner pastes it himself. It must never be sent in chat or committed.
   `PUBLIC_URL`, `ADMIN_TELEGRAM_IDS`, `NORMAL_DISCOUNT_PERCENT` (default 0,
   owner not decided), `SPONSOR_BUDGET_PAISE` (default ₹35,000),
   `EXNPAY_API_KEY` / `EXNPAY_BASE_URL` (default
-  `https://exn-pay.onrender.com`) / `EXNPAY_WEBHOOK_SECRET`
+  `https://exn-pay.vercel.app`; on 429/5xx/network the client falls back
+  through configured base -> `https://exn-pay.vercel.app` ->
+  `https://exn-pay.onrender.com`, because the Render host's edge limiter
+  429s even `/health` while the Vercel deployment of the same EXN Pay
+  stays up) / `EXNPAY_WEBHOOK_SECRET`
   (**no API key = payment collection disabled**; `TRANZUPI_API_KEY` /
   `TRANZUPI_BASE_URL` / `TRANZUPI_WEBHOOK_SECRET` are accepted as aliases
   — that is the naming the NexaBattle tournament app uses for the same
@@ -163,7 +167,7 @@ Same gateway the NexaBattle tournament app uses. Flow:
 Owner decision 2026-12-20: use the same EXN Pay system as the
 tournament app; he will not do setup steps himself. So Muse does the
 merchant/key setup in the browser afterwards: ensure an ANOTE merchant
-exists on EXN Pay (https://exn-pay.onrender.com) with an active plan,
+exists on EXN Pay (https://exn-pay.vercel.app) with an active plan,
 UPI + receipt Gmail set in its dashboard, then set `EXNPAY_API_KEY`,
 `EXNPAY_WEBHOOK_SECRET` and webhook URL
 `https://anote-official.vercel.app/api/exnpay/webhook` in the Vercel

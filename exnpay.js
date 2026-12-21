@@ -50,46 +50,72 @@ function looksRateLimited(httpStatus, json) {
   return /too many requests|rate.?limit/i.test(msg);
 }
 
-// POST with bounded retry on transient failures only: HTTP 429, HTTP 5xx
-// and network errors (2 retries, 1.5s then 4s; Retry-After honoured up to
-// a 10s cap). 4xx validation/auth answers are never retried. Retrying
-// create-order is safe: the same order_id is resent and EXN Pay re-fetches
-// the existing payment page idempotently.
-async function postForm(url, fields, opts) {
+// EXN Pay is deployed on BOTH Vercel and Render (same app/DB). The Render
+// host sits behind an edge rate limiter that answers plain-text 429
+// "Too Many Requests" even on /health, while the Vercel host stays up —
+// so a single base URL made deposits fail with "Payment service is busy"
+// even though EXN Pay itself was healthy. Try bases in order: configured
+// EXNPAY_BASE_URL first, then Vercel, then Render (deduped).
+const FALLBACK_BASE_URLS = [
+  'https://exn-pay.vercel.app',
+  'https://exn-pay.onrender.com',
+];
+const DEFAULT_BASE_URL = FALLBACK_BASE_URLS[0];
+
+function exnPayBaseUrls(paymentCfg) {
+  const configured = String((paymentCfg && paymentCfg.baseUrl) || '')
+    .trim().replace(/\/+$/, '');
+  const chain = [];
+  for (const base of [configured, ...FALLBACK_BASE_URLS]) {
+    if (base && !chain.includes(base)) chain.push(base);
+  }
+  return chain;
+}
+
+// POST with base-URL fallback + bounded retry: on HTTP 429, HTTP 5xx or a
+// network error, move to the NEXT base immediately (the other host is
+// usually fine); if every base is transiently failing, wait (1.5s, then
+// 4s; Retry-After honoured up to a 10s cap) and run the chain again.
+// 4xx validation/auth answers are never retried or fallen back — the same
+// API key would fail identically on every host. Retrying create-order is
+// safe: the same order_id is resent and EXN Pay re-fetches the existing
+// payment page idempotently.
+async function postForm(paymentCfg, pathName, fields, opts) {
   const o = typeof opts === 'function' ? { fetchImpl: opts } : (opts || {});
   const doFetch = o.fetchImpl || fetch;
   const doSleep = o.sleepImpl || sleep;
   const delays = Array.isArray(o.retryDelaysMs) ? o.retryDelaysMs : DEFAULT_RETRY_DELAYS_MS;
+  const bases = exnPayBaseUrls(paymentCfg);
   const body = new URLSearchParams(fields).toString();
   let lastError = null;
-  for (let attempt = 0; attempt <= delays.length; attempt++) {
-    let res;
-    try {
-      res = await doFetch(url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body,
-      });
-    } catch (e) {
-      lastError = exnPayError('EXN Pay is unreachable right now', 'EXNPAY_UNAVAILABLE', null);
-      if (attempt < delays.length) { await doSleep(delays[attempt]); continue; }
-      throw lastError;
+  for (let round = 0; round <= delays.length; round++) {
+    let retryAfter = null;
+    for (const base of bases) {
+      let res;
+      try {
+        res = await doFetch(base + pathName, {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body,
+        });
+      } catch (e) {
+        lastError = exnPayError('EXN Pay is unreachable right now', 'EXNPAY_UNAVAILABLE', null);
+        continue; // next base
+      }
+      const json = await res.json().catch(() => ({}));
+      const httpStatus = res.status;
+      const rateLimited = looksRateLimited(httpStatus, json);
+      if (!rateLimited && httpStatus < 500) return { httpStatus, json };
+      const ra = retryAfterMs(res);
+      if (ra != null) retryAfter = Math.max(retryAfter || 0, ra);
+      lastError = rateLimited
+        ? exnPayError('EXN Pay rate limit reached', 'EXNPAY_RATE_LIMITED', httpStatus)
+        : exnPayError('EXN Pay is unavailable right now', 'EXNPAY_UNAVAILABLE', httpStatus);
+      // transient on this base -> try the next base right away
     }
-    const json = await res.json().catch(() => ({}));
-    const httpStatus = res.status;
-    const rateLimited = looksRateLimited(httpStatus, json);
-    const transient = rateLimited || httpStatus >= 500;
-    if (transient && attempt < delays.length) {
-      await doSleep(retryAfterMs(res) != null ? retryAfterMs(res) : delays[attempt]);
-      continue;
+    if (round < delays.length) {
+      await doSleep(retryAfter != null ? retryAfter : delays[round]);
     }
-    if (rateLimited) {
-      throw exnPayError('EXN Pay rate limit reached', 'EXNPAY_RATE_LIMITED', httpStatus);
-    }
-    if (httpStatus >= 500) {
-      throw exnPayError('EXN Pay is unavailable right now', 'EXNPAY_UNAVAILABLE', httpStatus);
-    }
-    return { httpStatus, json };
   }
   throw lastError || exnPayError('EXN Pay request failed', 'EXNPAY_UNAVAILABLE', null);
 }
@@ -100,7 +126,6 @@ async function postForm(url, fields, opts) {
 // the customer must pay the exact amount shown on the payment page.
 async function createExnPayOrder(paymentCfg, order, opts) {
   const o = opts || {};
-  const base = (paymentCfg.baseUrl || 'https://exn-pay.onrender.com').replace(/\/+$/, '');
   const amountPaise = order.payablePaise != null ? order.payablePaise : order.amountPaise;
   const fields = {
     user_token: paymentCfg.apiKey,
@@ -112,7 +137,7 @@ async function createExnPayOrder(paymentCfg, order, opts) {
     fields.webhook_url = o.publicUrl + '/api/exnpay/webhook';
     fields.redirect_url = o.publicUrl + '/#orders';
   }
-  const { httpStatus, json } = await postForm(base + '/api/create-order', fields, o);
+  const { httpStatus, json } = await postForm(paymentCfg, '/api/create-order', fields, o);
   const result = json && json.result;
   if (!json || json.status !== true || !result || !result.payment_url) {
     throw exnPayError((json && json.message) || 'EXN Pay could not create the payment page',
@@ -128,8 +153,7 @@ async function createExnPayOrder(paymentCfg, order, opts) {
 }
 
 async function checkExnPayStatus(paymentCfg, orderId, fetchImplOrOpts) {
-  const base = (paymentCfg.baseUrl || 'https://exn-pay.onrender.com').replace(/\/+$/, '');
-  const { httpStatus, json } = await postForm(base + '/api/check-order-status', {
+  const { httpStatus, json } = await postForm(paymentCfg, '/api/check-order-status', {
     user_token: paymentCfg.apiKey,
     order_id: orderId,
   }, fetchImplOrOpts);
@@ -162,4 +186,4 @@ function verifyExnPayWebhook(paymentCfg, headers, rawBody, nowSeconds) {
   return { ok, signed: true };
 }
 
-module.exports = { exnPayReady, createExnPayOrder, checkExnPayStatus, verifyExnPayWebhook };
+module.exports = { exnPayReady, createExnPayOrder, checkExnPayStatus, verifyExnPayWebhook, exnPayBaseUrls, DEFAULT_BASE_URL };

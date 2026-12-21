@@ -38,7 +38,7 @@ function loadConfig(env) {
       // the NexaBattle tournament app uses for the same EXN Pay gateway,
       // so the same values can be copied across deployments.
       apiKey: (e.EXNPAY_API_KEY || e.TRANZUPI_API_KEY || '').trim(),
-      baseUrl: (e.EXNPAY_BASE_URL || e.TRANZUPI_BASE_URL || 'https://exn-pay.onrender.com').trim().replace(/\/+$/, ''),
+      baseUrl: (e.EXNPAY_BASE_URL || e.TRANZUPI_BASE_URL || 'https://exn-pay.vercel.app').trim().replace(/\/+$/, ''),
       webhookSecret: (e.EXNPAY_WEBHOOK_SECRET || e.TRANZUPI_WEBHOOK_SECRET || '').trim(),
       instructions: (e.PAYMENT_INSTRUCTIONS || '').trim(),
     },
