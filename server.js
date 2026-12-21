@@ -701,6 +701,14 @@ function createHandler(options) {
           if (existing && existing.voiceSent) {
             return sendJson(res, 200, { ok: true, sent: false, alreadySent: true });
           }
+          if (existing) {
+            // Grant exists from a prior POST whose sendVoice succeeded
+            // (telegramApi throws on failure) but whose success check
+            // misread the result. Mark sent without resending.
+            state = L.markVoiceSent(state, grantId);
+            await store.save(state);
+            return sendJson(res, 200, { ok: true, sent: true, markedOnly: true });
+          }
           const applied = L.applyVoiceGrant(state, grantId, targetUserId);
           state = applied.state;
           await store.save(state);
@@ -711,14 +719,13 @@ function createHandler(options) {
             voice: voiceUrl,
             caption: 'ANOTE OFFICIAL — please listen to this voice message.',
           }, fetchImpl);
-          if (tg && tg.ok) {
-            state = L.markVoiceSent(await loadState(), grantId);
-            await store.save(state);
-          }
-          return sendJson(res, 200, { ok: Boolean(tg && tg.ok), sent: Boolean(tg && tg.ok),
-            telegramOk: Boolean(tg && tg.ok),
-            telegramError: tg && tg.description,
-            messageId: tg && tg.result && tg.result.message_id });
+          // telegramApi returns body.result (the Message) and throws
+          // on failure, so reaching here means the voice was sent.
+          state = L.markVoiceSent(await loadState(), grantId);
+          await store.save(state);
+          return sendJson(res, 200, { ok: true, sent: true,
+            telegramOk: true,
+            messageId: tg && tg.message_id });
         }
       }
 
