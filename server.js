@@ -29,7 +29,6 @@ const STATIC = {
   '/logic.js': ['logic.js', 'text/javascript; charset=utf-8'],
   '/artwork.webp': ['artwork.webp', 'image/webp'],
   '/artwork.png': ['artwork.png', 'image/png'],
-  '/voice-admin-male-apology.ogg': ['voice-admin-male-apology.ogg', 'audio/ogg'],
 };
 
 function logicConfig(cfg) {
@@ -686,42 +685,6 @@ function createHandler(options) {
         }
       }
 
-
-      // One-time male apology voice to admin only (owner 2026-12-21).
-      // The grant is claimed before the single Telegram attempt; any
-      // later POST is a no-op, so an ambiguous retry cannot double-send.
-      // Route + audio are removed right after the verified send.
-      if (pathname === '/api/internal/voice-admin-86dd5c81b367244c2a5c3079') {
-        if (!telegramMode) return sendJson(res, 501, { ok: false, error: 'BOT_DEFERRED' });
-        if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'POST_ONLY' });
-        const targetUserId = '8529214387';
-        const grantId = 'voice-admin-male-apology-2026-12-21';
-        let state = await loadState();
-        const existing = (state.voiceGrants || {})[grantId];
-        if (existing) {
-          return sendJson(res, 200, { ok: true, sent: false,
-            alreadyAttempted: true, voiceSent: Boolean(existing.voiceSent) });
-        }
-        const applied = L.applyVoiceGrant(state, grantId, targetUserId);
-        state = applied.state;
-        await store.save(state);
-        const voiceUrl = (cfg.publicUrl || 'https://anote-official.vercel.app') +
-          '/voice-admin-male-apology.ogg';
-        // telegramApi returns Telegram's result object (not { ok, result })
-        // and throws on an API failure.
-        const tg = await telegramApi(cfg.botToken, 'sendVoice', {
-          chat_id: targetUserId,
-          voice: voiceUrl,
-          caption: 'ANOTE OFFICIAL — please listen to this voice message.',
-        }, fetchImpl);
-        if (!tg || !tg.message_id) {
-          throw new Error('Telegram sendVoice returned no message_id');
-        }
-        state = L.markVoiceSent(await loadState(), grantId);
-        await store.save(state);
-        return sendJson(res, 200, { ok: true, sent: true,
-          messageId: tg.message_id });
-      }
 
       // ---- admin ----
       if (req.method === 'GET' && pathname === '/api/admin/summary') {
