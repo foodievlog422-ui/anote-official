@@ -52,7 +52,7 @@ test('supabase store: empty load, insert on first save, reload in a new instance
   const a = supa(fake);
   assert.equal(a.kind, 'supabase');
   assert.equal(a.persistent, true);
-  assert.deepEqual(await a.load(), { orders: [], wallets: {}, deposits: [], specialOffers: {}, apologyGrants: {}, yearly649Grants: {}, ownerCopyGrants: {}, broadcasts: {}, manualCredits: {} });
+  assert.deepEqual(await a.load(), { orders: [], wallets: {}, deposits: [], specialOffers: {}, apologyGrants: {}, yearly649Grants: {}, ownerCopyGrants: {}, broadcasts: {}, manualCredits: {}, voiceGrants: {} });
   await a.save({ orders: [{ id: 'GS-1' }], wallets: { '111': 14900 }, deposits: [] });
   assert.equal(fake.row().version, 1);
   // Simulated serverless recycle: brand-new store instance, same DB.
@@ -74,7 +74,7 @@ test('supabase store: empty load, insert on first save, reload in a new instance
 test('supabase store: seeded SQL row (version 1) loads and CAS-updates', async () => {
   const fake = fakePostgrest({
     id: 'main', version: 1,
-    state: { orders: [], wallets: {}, deposits: [], specialOffers: {}, apologyGrants: {}, yearly649Grants: {}, ownerCopyGrants: {}, broadcasts: {}, manualCredits: {} },
+    state: { orders: [], wallets: {}, deposits: [], specialOffers: {}, apologyGrants: {}, yearly649Grants: {}, ownerCopyGrants: {}, broadcasts: {}, manualCredits: {}, voiceGrants: {} },
   });
   const s = supa(fake);
   await s.load();
@@ -103,7 +103,7 @@ test('supabase store: insert race and save-before-load fail closed', async () =>
     () => b.save({ orders: [], wallets: { '1': 2 }, deposits: [] }),
     (e) => e.code === 'STORE_CONFLICT');
   const fresh = supa(fakePostgrest(null));
-  await assert.rejects(() => fresh.save({ orders: [], wallets: {}, deposits: [], specialOffers: {}, apologyGrants: {}, yearly649Grants: {}, ownerCopyGrants: {}, broadcasts: {}, manualCredits: {} }),
+  await assert.rejects(() => fresh.save({ orders: [], wallets: {}, deposits: [], specialOffers: {}, apologyGrants: {}, yearly649Grants: {}, ownerCopyGrants: {}, broadcasts: {}, manualCredits: {}, voiceGrants: {} }),
     /load\(\) must be called before save/);
 });
 
@@ -165,7 +165,7 @@ test('memory + json-file stores: async roundtrip, not persistent', async () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'anote-store-')), 's.json');
   const json = createJsonFileStore(file);
   assert.equal(json.persistent, false);
-  assert.deepEqual(await json.load(), { orders: [], wallets: {}, deposits: [], specialOffers: {}, apologyGrants: {}, yearly649Grants: {}, ownerCopyGrants: {}, broadcasts: {}, manualCredits: {} });
+  assert.deepEqual(await json.load(), { orders: [], wallets: {}, deposits: [], specialOffers: {}, apologyGrants: {}, yearly649Grants: {}, ownerCopyGrants: {}, broadcasts: {}, manualCredits: {}, voiceGrants: {} });
   await json.save({ orders: [], wallets: { '2': 700 }, deposits: [{ id: 'WALLET-1' }] });
   const reloaded = createJsonFileStore(file);
   assert.equal((await reloaded.load()).wallets['2'], 700);
