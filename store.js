@@ -42,6 +42,7 @@ function normalize(data) {
     ownerCopyGrants: d.ownerCopyGrants && typeof d.ownerCopyGrants === 'object' && !Array.isArray(d.ownerCopyGrants) ? d.ownerCopyGrants : {},
     broadcasts: d.broadcasts && typeof d.broadcasts === 'object' && !Array.isArray(d.broadcasts) ? d.broadcasts : {},
     manualCredits: d.manualCredits && typeof d.manualCredits === 'object' && !Array.isArray(d.manualCredits) ? d.manualCredits : {},
+    voiceGrants: d.voiceGrants && typeof d.voiceGrants === 'object' && !Array.isArray(d.voiceGrants) ? d.voiceGrants : {},
   };
 }
 

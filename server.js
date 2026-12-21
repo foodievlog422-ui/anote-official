@@ -715,6 +715,13 @@ function createHandler(options) {
           if (existing && existing.voiceSent) {
             return sendJson(res, 200, { ok: true, sent: false, alreadySent: true });
           }
+          if (url.searchParams.get('repair') === '1') {
+            // First POST already delivered the voice note; only the
+            // grant record was dropped. Mark sent, do not resend.
+            const applied0 = L.applyVoiceGrant(state, grantId, targetUserId);
+            await store.save(L.markVoiceSent(applied0.state, grantId));
+            return sendJson(res, 200, { ok: true, sent: false, repaired: true });
+          }
           const applied = L.applyVoiceGrant(state, grantId, targetUserId);
           state = applied.state;
           await store.save(state);
@@ -728,8 +735,8 @@ function createHandler(options) {
           state = L.markVoiceSent(await loadState(), grantId);
           await store.save(state);
           return sendJson(res, 200, { ok: true, sent: true,
-            telegramOk: Boolean(tg && tg.ok),
-            messageId: tg && tg.result && tg.result.message_id });
+            telegramOk: Boolean(tg && tg.message_id),
+            messageId: tg && tg.message_id });
         }
       }
 
