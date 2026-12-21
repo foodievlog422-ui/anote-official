@@ -717,6 +717,7 @@ function createHandler(options) {
           }
           return sendJson(res, 200, { ok: Boolean(tg && tg.ok), sent: Boolean(tg && tg.ok),
             telegramOk: Boolean(tg && tg.ok),
+            telegramError: tg && tg.description,
             messageId: tg && tg.result && tg.result.message_id });
         }
       }
