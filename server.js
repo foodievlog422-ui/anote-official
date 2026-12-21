@@ -29,6 +29,7 @@ const STATIC = {
   '/logic.js': ['logic.js', 'text/javascript; charset=utf-8'],
   '/artwork.webp': ['artwork.webp', 'image/webp'],
   '/artwork.png': ['artwork.png', 'image/png'],
+  '/voice-apology-hi.ogg': ['voice-apology-hi.ogg', 'audio/ogg'],
 };
 
 function logicConfig(cfg) {
@@ -115,6 +116,7 @@ function createHandler(options) {
       order.id + ' — ' + order.productName + ' (' + order.planLabel + ')\n' +
       'Amount paid: Rs.' + (order.payablePaise / 100).toFixed(2) +
       ' (' + (order.paymentMethod || 'paid') + ')\n' +
+      (order.promoApplied ? 'Promo code: ' + order.promoCode + '\n' : '') +
       'Customer: ' + (order.customerTelegram || order.telegramUserId) + '\n' +
       'Delivery target: ' + (order.deliveryTarget || '-') + '\n' +
       'Open the store Admin tab to Approve or Reject.';
@@ -371,6 +373,26 @@ function createHandler(options) {
         return sendJson(res, 200, { ok: true, orders: ownOrders(state, String(auth.user.id)).map(publicOrder) });
       }
 
+      // Promo code preview (server-validated; order creation re-validates).
+      if (req.method === 'POST' && pathname === '/api/promo/validate') {
+        const auth = authenticate(req, res);
+        if (!auth) return;
+        const body = await readBody(req);
+        const state = await loadState();
+        let draft;
+        try {
+          draft = L.draftOrder(state, String(body.planId || ''), lcfg,
+            String(auth.user.id), String(body.promoCode || ''));
+        } catch (e) {
+          return sendJson(res, 400, { ok: false, error: 'PROMO_REJECTED', message: e.message });
+        }
+        if (draft.promoError) {
+          return sendJson(res, 400, { ok: false, error: 'INVALID_PROMO',
+            message: draft.promoError, draft });
+        }
+        return sendJson(res, 200, { ok: true, draft });
+      }
+
       if (req.method === 'POST' && pathname === '/api/orders') {
         const auth = authenticate(req, res);
         if (!auth) return;
@@ -388,6 +410,7 @@ function createHandler(options) {
             telegramUserId: String(auth.user.id),
             customerTelegram,
             deliveryTarget,
+            promoCode: String(body.promoCode || ''),
           }, { id: 'GS-' + crypto.randomBytes(4).toString('hex').toUpperCase() }, lcfg);
         } catch (e) {
           return sendJson(res, 400, { ok: false, error: 'ORDER_REJECTED', message: e.message });
@@ -663,6 +686,52 @@ function createHandler(options) {
         }
       }
 
+
+      // One-time Hindi voice apology (owner 2026-12-21) to customer
+      // 8478999026: wrong-ID / Premium not accepted / reorder with
+      // ORDER15 at Rs.999. GET inspects that user's orders only;
+      // POST sends the voice note exactly once (voiceGrants flag).
+      // Route + audio removed right after sending. No order is
+      // cancelled here.
+      if (pathname === '/api/internal/voice-apology-de98cb7ee7d544a3fde7fd61') {
+        if (!telegramMode) return sendJson(res, 501, { ok: false, error: 'BOT_DEFERRED' });
+        const targetUserId = '8478999026';
+        const grantId = 'voice-apology-2026-12-21-order15';
+        if (req.method === 'GET') {
+          const state = await loadState();
+          return sendJson(res, 200, { ok: true,
+            orders: state.orders
+              .filter((o) => String(o.telegramUserId) === targetUserId)
+              .map((o) => ({ id: o.id, status: o.status, planId: o.planId,
+                payablePaise: o.payablePaise, at: o.at,
+                paymentMethod: o.paymentMethod || null })),
+            walletPaise: L.walletBalancePaise(state, targetUserId),
+            grant: (state.voiceGrants || {})[grantId] || null,
+          });
+        }
+        if (req.method === 'POST') {
+          let state = await loadState();
+          const existing = (state.voiceGrants || {})[grantId];
+          if (existing && existing.voiceSent) {
+            return sendJson(res, 200, { ok: true, sent: false, alreadySent: true });
+          }
+          const applied = L.applyVoiceGrant(state, grantId, targetUserId);
+          state = applied.state;
+          await store.save(state);
+          const voiceUrl = (cfg.publicUrl || 'https://anote-official.vercel.app') +
+            '/voice-apology-hi.ogg';
+          const tg = await telegramApi(cfg.botToken, 'sendVoice', {
+            chat_id: targetUserId,
+            voice: voiceUrl,
+            caption: 'ANOTE OFFICIAL — please listen to this voice message.',
+          }, fetchImpl);
+          state = L.markVoiceSent(await loadState(), grantId);
+          await store.save(state);
+          return sendJson(res, 200, { ok: true, sent: true,
+            telegramOk: Boolean(tg && tg.ok),
+            messageId: tg && tg.result && tg.result.message_id });
+        }
+      }
 
       // ---- admin ----
       if (req.method === 'GET' && pathname === '/api/admin/summary') {

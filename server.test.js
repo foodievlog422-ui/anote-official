@@ -951,3 +951,35 @@ test('paid order alerts admin on Telegram; alert failure never fails payment', a
 });
 
 
+
+test('promo validate + order: ORDER15 Yearly Rs.999, invalid rejected server-side', async () => {
+  const seed = { orders: [], wallets: { 'demo-user': 200000 }, deposits: [] };
+  await withServer({ seed }, async (base) => {
+    const ok = await api(base, 'POST', '/api/promo/validate',
+      { planId: 'premium-annual', promoCode: 'order15' });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.json.draft.payablePaise, 99900);
+    assert.equal(ok.json.draft.promoCode, 'ORDER15');
+    const bad = await api(base, 'POST', '/api/promo/validate',
+      { planId: 'premium-annual', promoCode: 'XYZ' });
+    assert.equal(bad.status, 400);
+    assert.match(bad.json.message, /Invalid promo code/);
+    const wrong = await api(base, 'POST', '/api/promo/validate',
+      { planId: 'premium-half-yearly', promoCode: 'ORDER15' });
+    assert.equal(wrong.status, 400);
+    assert.match(wrong.json.message, /only for Telegram Premium Yearly/);
+    const made = await api(base, 'POST', '/api/orders', {
+      planId: 'premium-annual', deliveryTarget: '@x',
+      paymentMethod: 'wallet', promoCode: 'ORDER15',
+    });
+    assert.equal(made.status, 201);
+    assert.equal(made.json.order.payablePaise, 99900);
+    assert.equal(made.json.order.promoApplied, true);
+    assert.equal(made.json.order.promoCode, 'ORDER15');
+    const rejected = await api(base, 'POST', '/api/orders', {
+      planId: 'premium-annual', deliveryTarget: '@x', promoCode: 'BADCODE',
+    });
+    assert.equal(rejected.status, 400);
+    assert.match(rejected.json.message, /Invalid promo code/);
+  });
+});

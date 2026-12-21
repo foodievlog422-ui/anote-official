@@ -220,7 +220,7 @@ Owner rule interpretation: Free Fire / BGMI top-up + membership first-purchase
 70% OFF applies only when payable AFTER discount is at least ₹199
 (minimum purchase ₹199). Smaller packs sell at normal price with a clear
 message to choose a bigger pack. Telegram Premium offer unchanged
-(₹429 / ₹719.70). **Universal minimum order amount ₹369** (owner 2026-12-20): no order payable below ₹369 for any user/order — discounted prices clamp up to ₹369 (Amazon/Flipkart ₹1,000 voucher first purchase is ₹369, not ₹300; special 85% never below ₹369; Yearly ₹649 special stays), and packs whose normal price is below ₹369 are blocked with "Minimum order amount is ₹369 — please choose a bigger pack". Wallet deposit minimum stays ₹149.
+(₹429 / ₹719.70). **Universal minimum order amount ₹369** (owner 2026-12-20): no order payable below ₹369 for any user/order — discounted prices clamp up to ₹369 (Amazon/Flipkart ₹1,000 voucher first purchase is ₹369, not ₹300; special 85% never below ₹369; Yearly ₹649 special stays), and packs whose normal price is below ₹369 are blocked with "Minimum order amount is ₹369 — please choose a bigger pack". Wallet deposit minimum stays ₹149. **Promo code** (owner 2026-12-21): checkout promo box, server-validated; `ORDER15` = Telegram Premium Yearly fixed ₹999 for anyone with the code, overrides other discounts for that plan; invalid/wrong-product codes show a clear English error and never change the price. Promo shown in order summary, Orders and Admin.
 
 | Product | Plans (list price) |
 |---|---|

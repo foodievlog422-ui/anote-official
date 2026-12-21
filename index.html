@@ -538,6 +538,7 @@
   if (['home', 'premium', 'orders', 'wallet', 'profile', 'admin'].indexOf(view) === -1) view = 'home';
   var category = 'all', query = '', planId = 'premium-annual', productId = 'tg-premium';
   var form = { customerTelegram: '', deliveryTarget: '' };
+  var promoInput = '', appliedPromo = null, promoError = '';
   var noteDraft = {};
   var serverMode = false, serverUser = null, isAdmin = true;
   var serverPrices = null, serverPayment = null, adminBudget = null;
@@ -781,7 +782,8 @@
     var product = L.CATALOG.find(function(p){return p.id===productId;}) || L.CATALOG[0];
     var plans = product.plans;
     if (!plans.some(function(pl){return pl.id===planId;})) planId = plans[0].id;
-    var draft = draftFor(planId);
+    var draft = (appliedPromo && appliedPromo.planId === planId)
+      ? appliedPromo.draft : draftFor(planId);
     var meta = META[product.id] || {};
     return '<button class="back" data-act="go-home">' + ICON.back + 'Back</button>' +
       '<section class="premium-hero rise"><span class="tagchip">' + esc(meta.chip||'STORE') + '</span>' +
@@ -792,11 +794,17 @@
       '<input class="f" id="f-customer" placeholder="@username" value="' + esc(form.customerTelegram) + '">' +
       '<label class="f">' + esc(product.deliveryLabel || 'Delivery target') + '</label>' +
       '<input class="f" id="f-target" placeholder="' + esc(product.deliveryPlaceholder || '') + '" value="' + esc(form.deliveryTarget) + '">' +
+      '<label class="f">Promo code (optional)</label>' +
+      '<div style="display:flex;gap:8px"><input class="f" id="f-promo" placeholder="Enter promo code" value="' + esc(promoInput) + '" style="flex:1;text-transform:uppercase">' +
+      '<button class="btn ghost" data-act="apply-promo" style="width:auto;padding:0 18px">Apply</button></div>' +
+      (appliedPromo && appliedPromo.planId === planId
+        ? '<div class="note" style="color:#4ade80;margin-top:6px">Promo code ' + esc(appliedPromo.code) + ' applied — Yearly Premium ₹999</div>'
+        : promoError ? '<div class="note" style="color:#fca5a5;margin-top:6px">' + esc(promoError) + '</div>' : '') +
       '<div class="summary">' +
       '<div class="line"><span>' + esc(product.name) + ' (' + esc(draft.planLabel) + ')</span><b>' + L.formatINR(draft.basePaise) + '</b></div>' +
       (draft.discountPaise > 0
-        ? '<div class="line"><span>' + (draft.specialFixedPrice ? '₹649 special price for you' : draft.specialOfferApplied ? '85% OFF special offer applied' : draft.firstPurchaseApplied ? 'First purchase discount' : 'Discount') +
-          ((draft.specialFixedPrice || draft.fixedFirstPurchasePrice) ? '' : ' (' + draft.discountPercent + '%)') + '</span><span class="off-amt">-' + L.formatINR(draft.discountPaise) + '</span></div>'
+        ? '<div class="line"><span>' + (draft.promoApplied ? 'Promo code ' + draft.promoCode + ' applied' : draft.specialFixedPrice ? '₹649 special price for you' : draft.specialOfferApplied ? '85% OFF special offer applied' : draft.firstPurchaseApplied ? 'First purchase discount' : 'Discount') +
+          ((draft.specialFixedPrice || draft.fixedFirstPurchasePrice || draft.promoApplied) ? '' : ' (' + draft.discountPercent + '%)') + '</span><span class="off-amt">-' + L.formatINR(draft.discountPaise) + '</span></div>'
         : '<div class="line"><span>Discount</span><span>—</span></div>') +
       (draft.belowOrderMinimum ? '<div class="line"><span style="color:#fca5a5">Minimum order amount is ₹369 — please choose a bigger pack</span></div>'
         : draft.minimumPayableApplied ? '<div class="line"><span>Minimum order amount ₹369 applied.</span></div>'
@@ -824,7 +832,7 @@
       '<div class="note">' + esc(new Date(o.at).toLocaleString('en-IN')) + '</div></div>' +
       '<span class="' + badgeCls(o.status) + '">' + esc(STATUS_LABEL[o.status] || o.status) + '</span></div>' +
       '<div class="row" style="margin-top:10px;align-items:center"><span class="note">' +
-      (o.discountPaise > 0 ? 'Price ' + L.formatINR(o.basePaise) + ' · Discount -' + L.formatINR(o.discountPaise) : 'Normal price') +
+      (o.discountPaise > 0 ? 'Price ' + L.formatINR(o.basePaise) + ' · Discount -' + L.formatINR(o.discountPaise) + (o.promoApplied ? ' · Promo code ' + esc(o.promoCode) : '') : 'Normal price') +
       '</span><b style="font-size:16px">' + L.formatINR(o.payablePaise) + '</b></div>';
     if (admin) {
       html += '<div class="note" style="margin-top:7px">Customer: ' + esc(o.customerTelegram || '-') +
@@ -1204,6 +1212,29 @@
             });
           }).catch(function (e) { toast(e.message); });
         }
+        else if (act === 'apply-promo') {
+          var promoEl = document.getElementById('f-promo');
+          promoInput = promoEl ? promoEl.value : '';
+          form.customerTelegram = (document.getElementById('f-customer') || {}).value || form.customerTelegram;
+          form.deliveryTarget = (document.getElementById('f-target') || {}).value || form.deliveryTarget;
+          if (!promoInput.trim()) { promoError = 'Enter a promo code.'; appliedPromo = null; render(); return; }
+          if (serverMode) {
+            apiFetch('/api/promo/validate', {
+              method: 'POST',
+              body: JSON.stringify({ planId: planId, promoCode: promoInput })
+            }).then(function (r) {
+              appliedPromo = { code: r.draft.promoCode, planId: planId, draft: r.draft };
+              promoError = ''; render(); toast('Promo code applied — Yearly Premium ₹999');
+            }).catch(function (e) {
+              appliedPromo = null; promoError = e.message; render(); toast(e.message);
+            });
+            return;
+          }
+          var localDraft = L.draftOrder(state, planId, null, 'demo-user', promoInput);
+          if (localDraft.promoError) { appliedPromo = null; promoError = localDraft.promoError; }
+          else { appliedPromo = { code: localDraft.promoCode, planId: planId, draft: localDraft }; promoError = ''; }
+          render();
+        }
         else if (act === 'reset') {
           state = L.createState(); noteDraft = {}; save(); render(); toast('Demo data reset');
         } else if (act === 'create-order' || act === 'create-order-wallet') {
@@ -1214,7 +1245,7 @@
           if (serverMode) {
             apiFetch('/api/orders', {
               method: 'POST',
-              body: JSON.stringify({ planId: planId, customerTelegram: form.customerTelegram, deliveryTarget: form.deliveryTarget, paymentMethod: payWithWallet ? 'wallet' : 'exnpay' })
+              body: JSON.stringify({ planId: planId, customerTelegram: form.customerTelegram, deliveryTarget: form.deliveryTarget, paymentMethod: payWithWallet ? 'wallet' : 'exnpay', promoCode: (appliedPromo && appliedPromo.planId === planId) ? appliedPromo.code : '' })
             }).then(function (r) {
               return refreshBootstrap().then(function () {
                 go('orders');
@@ -1232,8 +1263,12 @@
             }).catch(function (e) { toast(e.message); });
             return;
           }
-          var made = L.createOrder(state, planId,
-            Object.assign({}, form, { telegramUserId: 'demo-user' }));
+          var made;
+          try {
+            made = L.createOrder(state, planId,
+              Object.assign({}, form, { telegramUserId: 'demo-user',
+                promoCode: (appliedPromo && appliedPromo.planId === planId) ? appliedPromo.code : '' }));
+          } catch (e) { toast(e.message); return; }
           state = made.state;
           if (payWithWallet) {
             try {

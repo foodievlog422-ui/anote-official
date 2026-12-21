@@ -39,6 +39,31 @@
   const MIN_ORDER_PAYABLE_PAISE = CONFIG.minOrderPayablePaise;
   const MIN_ORDER_MESSAGE = 'Minimum order amount is ₹369 — please choose a bigger pack';
 
+  // Promo codes (owner 2026-12-21): ORDER15 = Telegram Premium Yearly
+  // fixed Rs.999. Anyone with the code can use it; it overrides other
+  // discounts for that plan. Server validates on every order.
+  const PROMO_CODES = {
+    ORDER15: { code: 'ORDER15', planId: 'premium-annual', payablePaise: 99900,
+      label: 'Promo code ORDER15 applied — Yearly Premium ₹999' },
+  };
+  function normalizePromoCode(code) {
+    return String(code || '').trim().toUpperCase();
+  }
+  function validatePromoCode(planId, code) {
+    const normalized = normalizePromoCode(code);
+    if (!normalized) return { ok: false, reason: 'empty', message: 'Enter a promo code.' };
+    const promo = PROMO_CODES[normalized];
+    if (!promo) {
+      return { ok: false, reason: 'invalid',
+        message: 'Invalid promo code. Please check the code and try again.' };
+    }
+    if (promo.planId !== planId) {
+      return { ok: false, reason: 'wrong_product',
+        message: 'This promo code is valid only for Telegram Premium Yearly.' };
+    }
+    return { ok: true, reason: 'ok', promo };
+  }
+
   // Payment collection stays DISABLED until the owner pastes his EXN Pay
   // merchant API key into deployment env. Never invent a value here, and
   // NEVER return the key/secret to the client — this shape is public.
@@ -170,7 +195,7 @@
   function createState() {
     return { firstPurchaseUsed: false, orders: [], wallets: {}, deposits: [],
       specialOffers: {}, apologyGrants: {}, yearly649Grants: {}, ownerCopyGrants: {},
-      broadcasts: {}, manualCredits: {} };
+      broadcasts: {}, manualCredits: {}, voiceGrants: {} };
   }
 
   function ordersOf(state) {
@@ -201,6 +226,10 @@
   function broadcastsOf(state) {
     return state && state.broadcasts && typeof state.broadcasts === 'object'
       ? state.broadcasts : {};
+  }
+  function voiceGrantsOf(state) {
+    return state && state.voiceGrants && typeof state.voiceGrants === 'object'
+      ? state.voiceGrants : {};
   }
   function manualCreditsOf(state) {
     return state && state.manualCredits && typeof state.manualCredits === 'object'
@@ -247,7 +276,7 @@
   function budgetSummary(state, config) {
     const cfg = Object.assign({}, CONFIG, config || {});
     const heldPaise = ordersOf(state)
-      .filter((o) => (o.firstPurchaseApplied || o.specialOfferApplied) && BUDGET_HOLDING.includes(o.status))
+      .filter((o) => (o.firstPurchaseApplied || o.specialOfferApplied || o.promoApplied) && BUDGET_HOLDING.includes(o.status))
       .reduce((sum, o) => sum + (o.discountPaise || 0), 0);
     return {
       budgetPaise: cfg.sponsorBudgetPaise,
@@ -371,7 +400,34 @@
   // normal price is below Rs.369 is blocked with a clear message instead
   // of silently charging Rs.369 for it. Wallet deposits are not orders
   // and keep their own Rs.149 minimum.
-  function draftOrder(state, planId, config, userId) {
+  function draftOrder(state, planId, config, userId, promoCode) {
+    if (normalizePromoCode(promoCode)) {
+      const check = validatePromoCode(planId, promoCode);
+      const base = draftOrderRaw(state, planId, config, userId);
+      if (!check.ok) {
+        // Invalid / wrong-product code: price unchanged, clear error.
+        return Object.assign({}, base, {
+          promoApplied: false, promoCode: normalizePromoCode(promoCode),
+          promoError: check.message, promoErrorReason: check.reason,
+        });
+      }
+      const discountPaise = base.basePaise - check.promo.payablePaise;
+      return Object.assign({}, base, {
+        payablePaise: check.promo.payablePaise,
+        discountPaise,
+        discountPercent: Math.round((discountPaise / base.basePaise) * 100),
+        firstPurchaseApplied: false,
+        specialOfferApplied: false,
+        specialFixedPrice: false,
+        fixedFirstPurchasePrice: false,
+        belowOrderMinimum: false,
+        minimumPayableApplied: false,
+        promoApplied: true,
+        promoCode: check.promo.code,
+        offerReason: 'promo_code',
+        offerMessage: check.promo.label,
+      });
+    }
     const draft = draftOrderRaw(state, planId, config, userId);
     const minPaise = (config && config.minOrderPayablePaise) || MIN_ORDER_PAYABLE_PAISE;
     if (draft.payablePaise >= minPaise) return draft;
@@ -418,6 +474,10 @@
     for (const [cid, credit] of Object.entries(manualCreditsOf(prevState))) {
       manualCredits[cid] = Object.assign({}, credit);
     }
+    const voiceGrants = {};
+    for (const [gid, grant] of Object.entries(voiceGrantsOf(prevState))) {
+      voiceGrants[gid] = Object.assign({}, grant);
+    }
     return {
       orders,
       wallets: Object.assign({}, walletsOf(prevState)),
@@ -428,6 +488,7 @@
       ownerCopyGrants,
       broadcasts,
       manualCredits,
+      voiceGrants,
       firstPurchaseUsed: orders.some(
         (o) => o.firstPurchaseApplied && ['paid', 'approved', 'sent_to_team', 'delivered'].includes(o.status)
       ),
@@ -476,7 +537,12 @@
   function createOrder(state, planId, customer, meta, config) {
     const c = customer || {};
     const m = meta || {};
-    const draft = draftOrder(state, planId, config, c.telegramUserId);
+    const draft = draftOrder(state, planId, config, c.telegramUserId, c.promoCode);
+    if (draft.promoError) {
+      const err = new Error(draft.promoError);
+      err.code = 'INVALID_PROMO';
+      throw err;
+    }
     if (draft.belowOrderMinimum) {
       const err = new Error(MIN_ORDER_MESSAGE);
       err.code = 'BELOW_ORDER_MINIMUM';
@@ -753,6 +819,28 @@
       completed: Boolean(b.completed) };
   }
 
+  // One-time Hindi voice apology (owner 2026-12-21) to one customer.
+  // Idempotent via state.voiceGrants[grantId]; sending is server's job.
+  function applyVoiceGrant(state, grantId, userId, meta) {
+    const gid = String(grantId);
+    const m = meta || {};
+    if (voiceGrantsOf(state)[gid]) {
+      return { state: syncState(ordersOf(state), state), changed: false,
+        grant: voiceGrantsOf(state)[gid] };
+    }
+    const next = syncState(ordersOf(state), state);
+    next.voiceGrants[gid] = { at: m.at || new Date().toISOString(),
+      telegramUserId: String(userId), voiceSent: false };
+    return { state: next, changed: true, grant: next.voiceGrants[gid] };
+  }
+  function markVoiceSent(state, grantId) {
+    const next = syncState(ordersOf(state), state);
+    if (next.voiceGrants[String(grantId)]) {
+      next.voiceGrants[String(grantId)].voiceSent = true;
+    }
+    return next;
+  }
+
   // ---- Wallet ------------------------------------------------------------
   // Optional deposit (min Rs.149) via EXN Pay; direct pay stays available.
   function createDeposit(state, userId, amountPaise, meta) {
@@ -861,7 +949,7 @@
       'Price: ' + formatINR(order.basePaise) +
         (order.discountPaise > 0
           ? ' | Discount: ' + order.discountPercent + '% (-' + formatINR(order.discountPaise) + ')' +
-            (order.specialOfferApplied ? ' [Special offer]' : order.firstPurchaseApplied ? ' [First purchase]' : '')
+            (order.promoApplied ? ' [Promo code ' + order.promoCode + ']' : order.specialOfferApplied ? ' [Special offer]' : order.firstPurchaseApplied ? ' [First purchase]' : '')
           : ' | Discount: none'),
       'Status: ' + statusLabel(order.status),
       'Customer Telegram: ' + (order.customerTelegram || '-'),
@@ -882,6 +970,7 @@
     MIN_ORDER_MESSAGE, PAYMENT_CONFIG, CATALOG,
     ORDER_STATUSES, STATUS_LABEL, statusLabel,
     paymentSetup, findPlan, priceFor, createState,
+    PROMO_CODES, normalizePromoCode, validatePromoCode,
     isFirstPurchaseEligible, budgetSummary, canApplyFirstPurchase,
     draftOrder, createOrder, expirePendingOrders, expirePendingDeposits,
     setOrderStatus, applyOrderOutcome,
@@ -890,6 +979,7 @@
     applyOwnerCopyGrant, markOwnerCopyMessageSent,
     collectBroadcastRecipients, applyBroadcastGrant,
     markBroadcastRecipient, broadcastSummary,
+    applyVoiceGrant, markVoiceSent,
     walletBalancePaise, validateWalletDeposit, createDeposit,
     applyDepositVerdict, payOrderWithWallet,
     formatOrderForTeam, formatINR,

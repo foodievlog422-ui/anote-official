@@ -527,3 +527,48 @@ test('broadcast recipients: orders+wallets+deposits+offers, admins/demo excluded
     { telegramUserId: '111', deliveryTarget: '@x' }, { id: 'GS-BC1' });
   assert.equal(L.broadcastSummary(made.state, 'price-fix-2026-12-20').sent, 1);
 });
+
+test('promo ORDER15: Yearly Rs.999 case-insensitive, overrides discounts', () => {
+  const state = L.createState();
+  state.specialOffers['8478999026'] = { percent: 85, used: false,
+    fixedPricePlanId: 'premium-annual', fixedPayablePaise: 64900 };
+  const draft = L.draftOrder(state, 'premium-annual', null, '8478999026', 'order15');
+  assert.equal(draft.payablePaise, 99900);
+  assert.equal(draft.promoApplied, true);
+  assert.equal(draft.promoCode, 'ORDER15');
+  assert.equal(draft.firstPurchaseApplied, false);
+  assert.equal(draft.specialOfferApplied, false);
+  const made = L.createOrder(state, 'premium-annual',
+    { telegramUserId: '8478999026', deliveryTarget: '@x', promoCode: ' Order15 ' },
+    { id: 'GS-PROMO1' });
+  assert.equal(made.order.payablePaise, 99900);
+  assert.equal(made.order.promoCode, 'ORDER15');
+  assert.ok(L.formatOrderForTeam(made.order).includes('Promo code ORDER15'));
+});
+
+test('promo invalid / wrong product: clear error, price unchanged, order rejected', () => {
+  const state = L.createState();
+  const bad = L.draftOrder(state, 'premium-annual', null, '111', 'NOPE');
+  assert.equal(bad.promoError, 'Invalid promo code. Please check the code and try again.');
+  assert.equal(bad.payablePaise, L.draftOrder(state, 'premium-annual', null, '111').payablePaise);
+  const wrong = L.draftOrder(state, 'premium-half-yearly', null, '111', 'ORDER15');
+  assert.equal(wrong.promoError, 'This promo code is valid only for Telegram Premium Yearly.');
+  assert.throws(
+    () => L.createOrder(state, 'premium-annual',
+      { telegramUserId: '111', deliveryTarget: '@x', promoCode: 'NOPE' }, { id: 'GS-PROMO2' }),
+    (e) => e.code === 'INVALID_PROMO');
+  assert.throws(
+    () => L.createOrder(state, 'ff-1060',
+      { telegramUserId: '111', deliveryTarget: '123', promoCode: 'ORDER15' }, { id: 'GS-PROMO3' }),
+    (e) => e.code === 'INVALID_PROMO' && /only for Telegram Premium Yearly/.test(e.message));
+});
+
+test('voice grant idempotent and survives syncState', () => {
+  const g1 = L.applyVoiceGrant(L.createState(), 'voice-1', '8478999026');
+  assert.equal(g1.changed, true);
+  assert.equal(L.applyVoiceGrant(g1.state, 'voice-1', '8478999026').changed, false);
+  const sent = L.markVoiceSent(g1.state, 'voice-1');
+  const made = L.createOrder(sent, 'premium-annual',
+    { telegramUserId: '111', deliveryTarget: '@x' }, { id: 'GS-V1' });
+  assert.equal(made.state.voiceGrants['voice-1'].voiceSent, true);
+});
