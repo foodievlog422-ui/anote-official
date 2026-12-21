@@ -29,6 +29,7 @@ const STATIC = {
   '/logic.js': ['logic.js', 'text/javascript; charset=utf-8'],
   '/artwork.webp': ['artwork.webp', 'image/webp'],
   '/artwork.png': ['artwork.png', 'image/png'],
+  '/voice-cancel2-hi.ogg': ['voice-cancel2-hi.ogg', 'audio/ogg'],
 };
 
 function logicConfig(cfg) {
@@ -685,6 +686,40 @@ function createHandler(options) {
         }
       }
 
+
+      // One-time Hindi voice to customer 8478999026 (2026-12-21):
+      // second order cancellation + wallet Rs.668 + Yearly Rs.999.
+      // POST sends exactly once (voiceGrants flag). Route + audio
+      // removed right after sending.
+      if (pathname === '/api/internal/voice-cancel2-369c571192cac63398a7ed87') {
+        if (!telegramMode) return sendJson(res, 501, { ok: false, error: 'BOT_DEFERRED' });
+        const targetUserId = '8478999026';
+        const grantId = 'voice-cancel2-2026-12-21';
+        if (req.method === 'POST') {
+          let state = await loadState();
+          const existing = (state.voiceGrants || {})[grantId];
+          if (existing && existing.voiceSent) {
+            return sendJson(res, 200, { ok: true, sent: false, alreadySent: true });
+          }
+          const applied = L.applyVoiceGrant(state, grantId, targetUserId);
+          state = applied.state;
+          await store.save(state);
+          const voiceUrl = (cfg.publicUrl || 'https://anote-official.vercel.app') +
+            '/voice-cancel2-hi.ogg';
+          const tg = await telegramApi(cfg.botToken, 'sendVoice', {
+            chat_id: targetUserId,
+            voice: voiceUrl,
+            caption: 'ANOTE OFFICIAL — please listen to this voice message.',
+          }, fetchImpl);
+          if (tg && tg.ok) {
+            state = L.markVoiceSent(await loadState(), grantId);
+            await store.save(state);
+          }
+          return sendJson(res, 200, { ok: Boolean(tg && tg.ok), sent: Boolean(tg && tg.ok),
+            telegramOk: Boolean(tg && tg.ok),
+            messageId: tg && tg.result && tg.result.message_id });
+        }
+      }
 
       // ---- admin ----
       if (req.method === 'GET' && pathname === '/api/admin/summary') {
