@@ -412,7 +412,7 @@ test('special offer consumed on paid, restored on reject/failed', () => {
   assert.equal(state.specialOffers.u1.used, false, 'failed payment keeps offer');
 });
 
-test('yearly Rs.649 fixed price for special customer only, Half Yearly Rs.429', () => {
+test('yearly Rs.999 fixed price for special customer only, Half Yearly Rs.429', () => {
   let state = L.applyApologyGrant(L.createState(), '8478999026').state;
   const g1 = L.applyYearly649Grant(state, '8478999026');
   assert.equal(g1.changed, true);
@@ -420,10 +420,10 @@ test('yearly Rs.649 fixed price for special customer only, Half Yearly Rs.429', 
   const g2 = L.applyYearly649Grant(state, '8478999026');
   assert.equal(g2.changed, false, 'idempotent grant');
   const yearly = L.draftOrder(state, 'premium-annual', null, '8478999026');
-  assert.equal(yearly.payablePaise, 64900, 'Yearly fixed Rs.649');
-  assert.equal(yearly.discountPaise, 239900 - 64900);
+  assert.equal(yearly.payablePaise, 99900, 'Yearly fixed Rs.999');
+  assert.equal(yearly.discountPaise, 239900 - 99900);
   assert.equal(yearly.specialFixedPrice, true);
-  assert.equal(yearly.offerMessage, '₹649 special price for you');
+  assert.equal(yearly.offerMessage, '₹999 special price for you');
   const half = L.draftOrder(state, 'premium-half-yearly', null, '8478999026');
   assert.equal(half.payablePaise, 42900, 'Half Yearly Rs.429 for special customer too');
   assert.equal(half.specialOfferApplied, false);
@@ -432,18 +432,22 @@ test('yearly Rs.649 fixed price for special customer only, Half Yearly Rs.429', 
   assert.equal(other.specialFixedPrice, undefined);
 });
 
-test('yearly Rs.649 consumed on paid, restored on reject', () => {
+test('yearly Rs.999 consumed on paid, restored on reject; legacy Rs.649 grant upgraded', () => {
   let state = L.applyYearly649Grant(
     L.applyApologyGrant(L.createState(), 'u1').state, 'u1').state;
   const made = L.createOrder(state, 'premium-annual',
     { telegramUserId: 'u1', deliveryTarget: '@x' }, { id: 'GS-Y649' });
-  assert.equal(made.order.payablePaise, 64900);
+  assert.equal(made.order.payablePaise, 99900);
   state = L.setOrderStatus(made.state, 'GS-Y649', 'paid').state;
   assert.equal(state.specialOffers.u1.used, true, 'consumed on paid');
   assert.equal(L.draftOrder(state, 'premium-annual', null, 'u1').payablePaise, 71970);
   state = L.setOrderStatus(state, 'GS-Y649', 'rejected').state;
   assert.equal(state.specialOffers.u1.used, false, 'rejected restores deal');
-  assert.equal(L.draftOrder(state, 'premium-annual', null, 'u1').payablePaise, 64900);
+  assert.equal(L.draftOrder(state, 'premium-annual', null, 'u1').payablePaise, 99900);
+  // Legacy stored Rs.649 grant (live DB) reads as Rs.999.
+  state.specialOffers.u1.fixedPayablePaise = 64900;
+  assert.equal(L.specialOfferFor(state, 'u1').fixedPayablePaise, 99900);
+  assert.equal(L.draftOrder(state, 'premium-annual', null, 'u1').payablePaise, 99900);
 });
 
 test('owner manual credit adds once with reason entry', () => {

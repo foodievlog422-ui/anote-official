@@ -761,7 +761,7 @@
         ? '<div class="note" style="color:#fca5a5">Minimum order amount is ₹369 — please choose a bigger pack</div>'
         : draft.discountPaise > 0
         ? '<div class="save">You save ' + L.formatINR(draft.discountPaise) +
-          (draft.specialFixedPrice ? ' (₹649 special price for you)' : draft.specialOfferApplied ? ' (85% OFF special offer applied)' : draft.fixedFirstPurchasePrice ? ' (first purchase price)' : draft.firstPurchaseApplied ? ' (first purchase 70% OFF)' : '') + '</div>'
+          (draft.specialFixedPrice ? ' (' + L.formatINR(draft.payablePaise) + ' special price for you)' : draft.specialOfferApplied ? ' (85% OFF special offer applied)' : draft.fixedFirstPurchasePrice ? ' (first purchase price)' : draft.firstPurchaseApplied ? ' (first purchase 70% OFF)' : '') + '</div>'
         : draft.offerReason === 'below_minimum' ? '<div class="note" style="color:#fca5a5">This pack is too small for the 70% OFF offer — choose a bigger pack.</div>' : '<div class="note">Normal price</div>') +
       '</div></div><div><div class="amt">' + L.formatINR(draft.payablePaise) + (plan.period ? '<span style="font-size:12px;color:var(--muted);font-weight:800">/' + plan.period + '</span>' : '') + '</div>' + perMonth +
       '</div></div></div>';
@@ -803,7 +803,7 @@
       '<div class="summary">' +
       '<div class="line"><span>' + esc(product.name) + ' (' + esc(draft.planLabel) + ')</span><b>' + L.formatINR(draft.basePaise) + '</b></div>' +
       (draft.discountPaise > 0
-        ? '<div class="line"><span>' + (draft.promoApplied ? 'Promo code ' + draft.promoCode + ' applied' : draft.specialFixedPrice ? '₹649 special price for you' : draft.specialOfferApplied ? '85% OFF special offer applied' : draft.firstPurchaseApplied ? 'First purchase discount' : 'Discount') +
+        ? '<div class="line"><span>' + (draft.promoApplied ? 'Promo code ' + draft.promoCode + ' applied' : draft.specialFixedPrice ? L.formatINR(draft.payablePaise) + ' special price for you' : draft.specialOfferApplied ? '85% OFF special offer applied' : draft.firstPurchaseApplied ? 'First purchase discount' : 'Discount') +
           ((draft.specialFixedPrice || draft.fixedFirstPurchasePrice || draft.promoApplied) ? '' : ' (' + draft.discountPercent + '%)') + '</span><span class="off-amt">-' + L.formatINR(draft.discountPaise) + '</span></div>'
         : '<div class="line"><span>Discount</span><span>—</span></div>') +
       (draft.belowOrderMinimum ? '<div class="line"><span style="color:#fca5a5">Minimum order amount is ₹369 — please choose a bigger pack</span></div>'

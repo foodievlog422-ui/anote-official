@@ -245,7 +245,16 @@
     const reserved = ordersOf(state).some((o) => o.specialOfferApplied &&
       OFFER_BLOCKING.includes(o.status) &&
       String(o.telegramUserId) === String(userId));
-    return reserved ? null : offer;
+    if (reserved) return null;
+    // Owner 2026-12-21: this customer's Yearly fixed special price is
+    // now Rs.999 (was Rs.649). Upgrade legacy stored grants on read so
+    // the live DB state shows/charges Rs.999 without a manual migration.
+    if (offer.fixedPricePlanId === 'premium-annual' &&
+        offer.fixedPayablePaise === 64900) {
+      return Object.assign({}, offer, { fixedPayablePaise: 99900,
+        reason: 'yearly-999-special' });
+    }
+    return offer;
   }
   function walletBalancePaise(state, userId) {
     const bal = walletsOf(state)[String(userId)];
@@ -315,7 +324,7 @@
     }
     // Half Yearly fixed Rs.429 first-purchase price comes before the
     // special offer, so buying it at Rs.429 does not consume the
-    // customer's 85% / Yearly Rs.649 deal.
+    // customer's 85% / Yearly Rs.999 deal.
     if (typeof found.plan.fixedFirstPurchasePayablePaise === 'number') {
       const firstOffer = canApplyFirstPurchase(state, found.plan, config, userId, found.product);
       if (firstOffer.ok) {
@@ -332,8 +341,9 @@
     // Rs.199 game minimum; budget reserve = its discount amount.
     const special = specialOfferFor(state, userId);
     if (special) {
-      // Owner 2026-12-20: this customer's Yearly Premium is fixed Rs.649,
-      // overriding the 85% offer for that plan only. Other plans keep 85%.
+      // Owner 2026-12-21: this customer's Yearly Premium is fixed Rs.999
+      // (direct special price, no promo code needed), overriding the
+      // 85% offer for that plan only. Other plans keep 85%.
       if (special.fixedPricePlanId === found.plan.id &&
           typeof special.fixedPayablePaise === 'number') {
         const discountPaise = found.plan.pricePaise - special.fixedPayablePaise;
@@ -343,7 +353,7 @@
             productName: found.product.name, planLabel: found.plan.label,
             period: found.plan.period,
             offerReason: 'special_offer',
-            offerMessage: '₹649 special price for you',
+            offerMessage: '₹' + (special.fixedPayablePaise / 100) + ' special price for you',
             gameOfferMin: Boolean(found.product.gameOfferMin),
             basePaise: found.plan.pricePaise,
             discountPercent: Math.round((discountPaise / found.plan.pricePaise) * 100),
@@ -702,9 +712,10 @@
       credit: next.manualCredits[creditId] };
   }
 
-  // One-time Yearly Rs.649 deal (owner 2026-12-20) for the same customer:
-  // merges a fixed-price Yearly override into his special offer. Other
-  // products keep the 85% offer; buying Yearly at Rs.649 consumes it.
+  // One-time Yearly fixed-price deal for the same customer (Rs.649 on
+  // 2026-12-20, raised to Rs.999 by owner 2026-12-21): merges a
+  // fixed-price Yearly override into his special offer. Other
+  // products keep the 85% offer; buying Yearly at Rs.999 consumes it.
   // Idempotent via state.yearly649Grants[userId].
   function applyYearly649Grant(state, userId, meta) {
     const uid = String(userId);
@@ -717,14 +728,14 @@
     const existing = next.specialOffers[uid] || {};
     next.specialOffers[uid] = Object.assign({}, existing, {
       percent: existing.percent || 85,
-      reason: 'yearly-649-special',
+      reason: 'yearly-999-special',
       used: false,
       fixedPricePlanId: 'premium-annual',
-      fixedPayablePaise: 64900,
+      fixedPayablePaise: 99900,
       grantedAt: existing.grantedAt || m.at || new Date().toISOString(),
     });
     next.yearly649Grants[uid] = { at: m.at || new Date().toISOString(),
-      payablePaise: 64900, messageSent: false };
+      payablePaise: 99900, messageSent: false };
     return { state: next, changed: true, grant: next.yearly649Grants[uid] };
   }
   function markYearly649MessageSent(state, userId) {
